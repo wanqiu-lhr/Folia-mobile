@@ -794,9 +794,16 @@ index 48caf126..f1f7ce05 100644
      );
  };
 diff --git a/src/components/modal/settings/pages/PlayerPage.tsx b/src/components/modal/settings/pages/PlayerPage.tsx
-index 629600b0..94639dff 100644
+index 629600b0..0bbea600 100644
 --- a/src/components/modal/settings/pages/PlayerPage.tsx
 +++ b/src/components/modal/settings/pages/PlayerPage.tsx
+@@ -1,5 +1,5 @@
+ import React, { useEffect, useState } from 'react';
+-import { RotateCcw, X } from 'lucide-react';
++import { Play, RotateCcw, Trash2, X } from 'lucide-react';
+ import { useTranslation } from 'react-i18next';
+ import { useShallow } from 'zustand/react/shallow';
+ import { getActiveLibrarySuiteId, isWallLibrarySuite, useActiveLibrarySuiteId } from '../../../../library/app/librarySuiteChoice';
 @@ -21,6 +21,7 @@ import { Button, FoldedGroup, Group, PictureChoice, Reveal, Row, Segmented, Slid
  import { EntryViewPicture } from './pictures';
  import PlayerControlLayoutEditor from './player/PlayerControlLayoutEditor';
@@ -805,7 +812,23 @@ index 629600b0..94639dff 100644
  
  // src/components/modal/settings/pages/PlayerPage.tsx
  // The 播放页 page: what the playing screen looks like. Which view play opens and the look of the
-@@ -46,8 +47,8 @@ const O = {
+@@ -32,6 +33,15 @@ const VIEW: SettingsGroupDef = { id: 'playbackEntryView', titleKey: 'options.set
+ const BAR: SettingsGroupDef = { id: 'bottomUiSettings', titleKey: 'options.settingsHeadingControlBar' };
+ const CARD: SettingsGroupDef = { id: 'stageTrackPill', titleKey: 'options.stageTrackPill' };
+ const VIDEO: SettingsGroupDef = { id: 'videoLayerSettings', titleKey: 'options.videoLayerSettings' };
++
++/** Human-readable file size for saved videos (whole MB from 10 MB up, one decimal below). */
++const formatVideoSize = (bytes: number): string => {
++    if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
++    if (bytes >= 10 * 1024 * 1024) return `${Math.round(bytes / (1024 * 1024))} MB`;
++    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
++    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
++};
++
+ const PLAYER_UI: SettingsGroupDef = { id: 'labPlayerUi', titleKey: 'options.labPlayerUiSection' };
+ 
+ const O = {
+@@ -46,8 +56,8 @@ const O = {
      tintIntensity: option(VIEW, 'latticePosterTintIntensity', 'options.latticePosterTintIntensity'),
      badgeCurrentOnly: option(VIEW, 'latticeBadgeCurrentOnly', 'options.latticeBadgeCurrentOnly'),
      autoHide: option(BAR, 'autoHidePlayerChrome', 'options.autoHidePlayerChrome'),
@@ -816,7 +839,7 @@ index 629600b0..94639dff 100644
      barOffset: option(BAR, 'playerBottomBarOffset', 'options.playerBottomBarOffset'),
      barReposition: option(BAR, 'playerBottomBarReposition', 'options.playerBottomBarReposition'),
      controlSlots: option(BAR, 'playerControlSlots', 'options.playerControlSlots'),
-@@ -56,7 +57,7 @@ const O = {
+@@ -56,7 +66,7 @@ const O = {
      cardTimeout: option(CARD, 'stageTrackPillTimeout', 'options.stageTrackPillTimeout'),
      cardPosition: option(CARD, 'stageTrackPillReposition', 'options.stageTrackPillReposition'),
      cardOnHome: option(CARD, 'stageTrackPillOnHome', 'options.stageTrackPillOnHome', { available: () => !isWallLibrarySuite(getActiveLibrarySuiteId()) }),
@@ -825,7 +848,57 @@ index 629600b0..94639dff 100644
      cardCloseButton: option(CARD, 'showOpenPanelCloseButton', 'options.showOpenPanelCloseButton'),
      videoEnabled: option(VIDEO, 'videoLayerEnabled', 'options.videoLayerEnabled'),
      videoFile: option(VIDEO, 'videoLayerLocalFile', 'options.videoLayerLocalFile'),
-@@ -267,14 +268,18 @@ const PlayerPage: React.FC = () => {
+@@ -146,6 +156,10 @@ const PlayerPage: React.FC = () => {
+         localFileName: state.localFileName,
+         localFileStatus: state.localFileStatus,
+         canPersistLocalFile: state.canPersistLocalFile,
++        libraryMode: state.libraryMode,
++        library: state.videoLibrary,
++        activeVideoId: state.activeVideoId,
++        randomVideoEnabled: state.randomVideoEnabled,
+         setEnabled: state.setVideoLayerEnabled,
+         setUrl: state.setVideoLayerUrl,
+         setOpacity: state.setVideoLayerOpacity,
+@@ -153,7 +167,12 @@ const PlayerPage: React.FC = () => {
+         pickLocalFile: state.pickLocalFile,
+         clearLocalFile: state.clearLocalFile,
+         regrantLocalFile: state.regrantLocalFile,
++        addLocalVideos: state.addLocalVideos,
++        selectLocalVideo: state.selectLocalVideo,
++        removeLocalVideo: state.removeLocalVideo,
++        setRandomVideoEnabled: state.setRandomVideoEnabled,
+     })));
++    const [savingVideos, setSavingVideos] = useState(false);
+     const hideSubtitle = useTypographySettingsStore(state => state.hidePlayerTranslationSubtitle);
+     const setHideSubtitle = useTypographySettingsStore(state => state.handleToggleHidePlayerTranslationSubtitle);
+     const hasCurrentSong = usePlaybackStore(state => Boolean(state.currentSong));
+@@ -196,6 +215,25 @@ const PlayerPage: React.FC = () => {
+             setStatusMessage({ type: 'error', text: t('options.videoLayerPickFailed') });
+         }
+     };
++    const addVideos = async () => {
++        if (savingVideos) return;
++        setSavingVideos(true);
++        try {
++            const result = await video.addLocalVideos();
++            if (result.added > 0 && result.failed > 0) {
++                setStatusMessage({ type: 'info', text: t('options.videoLayerAddPartial', { added: result.added, failed: result.failed }) });
++            } else if (result.added > 0) {
++                setStatusMessage({ type: 'success', text: t('options.videoLayerAddDone', { count: result.added }) });
++            } else if (result.failed > 0) {
++                setStatusMessage({ type: 'error', text: t(result.quotaExceeded ? 'options.videoLayerQuotaFailed' : 'options.videoLayerAddFailed') });
++            }
++        } catch (error) {
++            console.error('[VideoLayer] Failed to save videos:', error);
++            setStatusMessage({ type: 'error', text: t('options.videoLayerAddFailed') });
++        } finally {
++            setSavingVideos(false);
++        }
++    };
+ 
+     return (
+         <>
+@@ -267,14 +305,18 @@ const PlayerPage: React.FC = () => {
                  <Row option={O.autoHide} note={t('options.autoHidePlayerChromeDesc')}>
                      <Toggle checked={chrome.autoHide} onChange={chrome.setAutoHide} />
                  </Row>
@@ -852,7 +925,7 @@ index 629600b0..94639dff 100644
                  <Row option={O.chorusMarker} note={t('options.progressBarChorusMarkerDesc')}>
                      <Toggle checked={chrome.chorusMarker} onChange={chrome.setChorusMarker} />
                  </Row>
-@@ -340,11 +345,13 @@ const PlayerPage: React.FC = () => {
+@@ -340,11 +382,13 @@ const PlayerPage: React.FC = () => {
                          </Row>
                      </Reveal>
                  )}
@@ -871,6 +944,84 @@ index 629600b0..94639dff 100644
                  <Row option={O.cardCloseButton} hint={t('options.showOpenPanelCloseButtonDesc')}>
                      <Toggle checked={chrome.cardCloseButton} onChange={chrome.setCardCloseButton} />
                  </Row>
+@@ -363,24 +407,60 @@ const PlayerPage: React.FC = () => {
+                 >
+                     <Toggle checked={video.enabled} onChange={video.setEnabled} />
+                 </Row>
+-                <Reveal when={video.enabled || video.localFileStatus !== 'none'}>
+-                    <Row
+-                        sub
+-                        option={O.videoFile}
+-                        note={t(video.canPersistLocalFile ? 'options.videoLayerLocalFileDesc' : 'options.videoLayerLocalFileSessionDesc')}
+-                    >
+-                        {video.localFileStatus !== 'none' && (
+-                            <>
+-                                <Value tip={video.localFileName ?? undefined}>{video.localFileName}</Value>
+-                                <Button icon={X} tip={t('options.videoLayerClearFile')} onClick={() => void video.clearLocalFile()} />
+-                            </>
+-                        )}
+-                        {video.localFileStatus === 'needs-permission' && (
+-                            <Button onClick={() => void video.regrantLocalFile()}>{t('options.videoLayerRegrant')}</Button>
++                {video.libraryMode ? (
++                    <>
++                        <Row sub option={O.videoFile} hint={t('options.videoLayerLibraryDesc')} note={t('options.videoLayerLibraryNote')}>
++                            <Button onClick={() => void addVideos()} disabled={savingVideos}>
++                                {savingVideos ? t('options.videoLayerAdding') : t('options.videoLayerAddFile')}
++                            </Button>
++                        </Row>
++                        {video.library.map(item => {
++                            const isActive = item.id === video.activeVideoId;
++                            return (
++                                <Row
++                                    key={item.id}
++                                    sub
++                                    label={<span className="block min-w-0 truncate">{item.name}</span>}
++                                    hint={formatVideoSize(item.size)}
++                                    tag={isActive ? t('options.videoLayerCurrentTag') : undefined}
++                                >
++                                    {!isActive && (
++                                        <Button icon={Play} tip={t('options.videoLayerUseFile')} onClick={() => void video.selectLocalVideo(item.id)} />
++                                    )}
++                                    <Button icon={Trash2} tip={t('options.videoLayerRemoveFile')} onClick={() => void video.removeLocalVideo(item.id)} />
++                                </Row>
++                            );
++                        })}
++                        {video.library.length > 0 && (
++                            <Row sub label={t('options.videoLayerRandom')} hint={t('options.videoLayerRandomDesc')}>
++                                <Toggle
++                                    checked={video.randomVideoEnabled}
++                                    onChange={video.setRandomVideoEnabled}
++                                    disabled={video.library.length < 2}
++                                />
++                            </Row>
+                         )}
+-                        <Button onClick={() => void pickVideo()}>{t('options.videoLayerPickFile')}</Button>
+-                    </Row>
+-                </Reveal>
++                    </>
++                ) : (
++                    <Reveal when={video.enabled || video.localFileStatus !== 'none'}>
++                        <Row
++                            sub
++                            option={O.videoFile}
++                            note={t(video.canPersistLocalFile ? 'options.videoLayerLocalFileDesc' : 'options.videoLayerLocalFileSessionDesc')}
++                        >
++                            {video.localFileStatus !== 'none' && (
++                                <>
++                                    <Value tip={video.localFileName ?? undefined}>{video.localFileName}</Value>
++                                    <Button icon={X} tip={t('options.videoLayerClearFile')} onClick={() => void video.clearLocalFile()} />
++                                </>
++                            )}
++                            {video.localFileStatus === 'needs-permission' && (
++                                <Button onClick={() => void video.regrantLocalFile()}>{t('options.videoLayerRegrant')}</Button>
++                            )}
++                            <Button onClick={() => void pickVideo()}>{t('options.videoLayerPickFile')}</Button>
++                        </Row>
++                    </Reveal>
++                )}
+                 <Reveal when={video.enabled}>
+                     <Row sub option={O.videoUrl} hint={t('options.videoLayerUrlDesc')}>
+                         <TextField
 diff --git a/src/components/panelTab/shell/PanelShell.tsx b/src/components/panelTab/shell/PanelShell.tsx
 index 229961af..6a3c1031 100644
 --- a/src/components/panelTab/shell/PanelShell.tsx
@@ -964,6 +1115,196 @@ index 651e9348..30923dde 100644
  
  const BUTTON_VARIANT_CLASS = {
      fill: 'bg-[var(--st-fill)] text-[color:var(--st-t1)] enabled:hover:bg-[var(--st-fill2)]',
+diff --git a/src/components/visualizer/videoLayer/VideoLayer.tsx b/src/components/visualizer/videoLayer/VideoLayer.tsx
+index 4d7bec8e..276aa98f 100644
+--- a/src/components/visualizer/videoLayer/VideoLayer.tsx
++++ b/src/components/visualizer/videoLayer/VideoLayer.tsx
+@@ -1,4 +1,4 @@
+-import React, { useEffect, useRef } from 'react';
++import React, { useEffect, useRef, useState, type CSSProperties } from 'react';
+ import { useShallow } from 'zustand/react/shallow';
+ import { PlayerState } from '../../../types';
+ import { currentTime } from '../../../stores/motionSignals';
+@@ -10,31 +10,62 @@ import { ensureVideoLayerFileRestored, useVideoLayerSettingsStore } from '../../
+ // playback without any per-frame React work: play/pause follows the player state, a jump in the
+ // playback clock (seek, song change) re-aligns it, and slow drift is corrected every few seconds.
+ // The video position is the song position modulo the video length, so a short loop keeps cycling.
++//
++// Folia Android: when several videos are saved in the video library, a random-switch timer changes
++// to another saved video every 45–90 seconds while music is playing; a new video fades in over the
++// old one (the old element stays as a fading ghost for ~650ms).
+ 
+ const DRIFT_CHECK_MS = 2000;
+ const DRIFT_TOLERANCE_SEC = 0.35;
+ // A clock step bigger than this between two ticks is a seek or a song change, not playback.
+ const CLOCK_JUMP_SEC = 1;
++/** Random video switch interval while playing (inclusive min, exclusive max). */
++const RANDOM_SWITCH_MIN_MS = 45_000;
++const RANDOM_SWITCH_MAX_MS = 90_000;
+ 
+ interface VideoLayerProps {
+     /** The shell's pause signal (window hidden etc.); the video stops even while music plays. */
+     paused: boolean;
+ }
+ 
++type GhostLayer = {
++    src: string;
++    time: number;
++    playing: boolean;
++};
++
++const layerStyle = (opacity: number): CSSProperties => ({ '--folia-vl-opacity': opacity } as CSSProperties);
++
+ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+     const videoRef = useRef<HTMLVideoElement | null>(null);
++    const ghostRef = useRef<HTMLVideoElement | null>(null);
+     const pausedRef = useRef(paused);
+     pausedRef.current = paused;
+     const alignRef = useRef<() => void>(() => {});
+-    const { enabled, url, opacity, fit, localFileUrl } = useVideoLayerSettingsStore(useShallow(state => ({
++    const sourceRef = useRef<string | null>(null);
++    const mountedRef = useRef(true);
++    const [ghost, setGhost] = useState<GhostLayer | null>(null);
++    const { enabled, url, opacity, fit, localFileUrl, randomVideoEnabled, libraryCount, switchToRandomVideo } = useVideoLayerSettingsStore(useShallow(state => ({
+         enabled: state.videoLayerEnabled,
+         url: state.videoLayerUrl,
+         opacity: state.videoLayerOpacity,
+         fit: state.videoLayerFit,
+         localFileUrl: state.localFileUrl,
++        randomVideoEnabled: state.randomVideoEnabled,
++        libraryCount: state.videoLibrary.length,
++        switchToRandomVideo: state.switchToRandomVideo,
+     })));
+     const source = localFileUrl ?? (url || null);
+     const active = enabled && Boolean(source);
++    const liveSource = active ? source : null;
++    sourceRef.current = liveSource;
++
++    useEffect(() => {
++        mountedRef.current = true;
++        return () => {
++            mountedRef.current = false;
++        };
++    }, []);
+ 
+     useEffect(() => {
+         ensureVideoLayerFileRestored();
+@@ -42,7 +73,7 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+ 
+     useEffect(() => {
+         const video = videoRef.current;
+-        if (!active || !video) return;
++        if (!active || !source || !video) return;
+ 
+         const align = () => {
+             // Held still while music plays (the shell's pause): the clock runs on, so following it would
+@@ -83,9 +114,60 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+             unsubscribeStore();
+             video.removeEventListener('loadedmetadata', onMetadata);
+             video.pause();
++
++            // Keep the outgoing video as a short fading ghost under the new one (cross-fade).
++            // Only when a different video replaces it and the layer stays on screen.
++            const next = sourceRef.current;
++            if (mountedRef.current && next && next !== source) {
++                let at = 0;
++                try { at = Number.isFinite(video.currentTime) ? video.currentTime : 0; } catch { at = 0; }
++                setGhost({ src: source, time: at, playing: !video.paused });
++            }
+         };
+     }, [active, source]);
+ 
++    // A new source fades in (CSS animation) and the ghost fades out; drop the ghost afterwards.
++    useEffect(() => {
++        if (!ghost) return;
++        const timer = window.setTimeout(() => setGhost(current => (current === ghost ? null : current)), 720);
++        return () => window.clearTimeout(timer);
++    }, [ghost]);
++
++    // Seek the ghost to where the old video was and keep it playing while it fades out.
++    useEffect(() => {
++        const ghostVideo = ghostRef.current;
++        if (!ghost || !ghostVideo) return;
++        const sync = () => {
++            try {
++                if (Number.isFinite(ghostVideo.duration) && ghostVideo.duration > 0 && ghost.time > 0) {
++                    ghostVideo.currentTime = ghost.time % ghostVideo.duration;
++                }
++            } catch { /* ignore seek errors before metadata */ }
++            if (ghost.playing) void ghostVideo.play().catch(() => {});
++            else ghostVideo.pause();
++        };
++        ghostVideo.addEventListener('loadedmetadata', sync);
++        if (ghostVideo.readyState >= HTMLMediaElement.HAVE_METADATA) sync();
++        return () => ghostVideo.removeEventListener('loadedmetadata', sync);
++    }, [ghost]);
++
++    // Random switching: while the layer is on, music is playing and at least two videos are saved,
++    // pick another saved video at a random interval (45–90 s). Pausing or hiding stops the timer.
++    useEffect(() => {
++        if (!active || !randomVideoEnabled || libraryCount < 2 || paused) return;
++        let timer = 0;
++        const schedule = () => {
++            const delay = RANDOM_SWITCH_MIN_MS + Math.random() * (RANDOM_SWITCH_MAX_MS - RANDOM_SWITCH_MIN_MS);
++            timer = window.setTimeout(() => {
++                const playing = selectDisplayPlayerState(usePlaybackStore.getState()) === PlayerState.PLAYING;
++                if (playing && !pausedRef.current) void switchToRandomVideo();
++                schedule();
++            }, delay);
++        };
++        schedule();
++        return () => window.clearTimeout(timer);
++    }, [active, randomVideoEnabled, libraryCount, paused, switchToRandomVideo]);
++
+     // The shell's pause flag changes without touching the source; only play/pause needs to follow.
+     useEffect(() => {
+         const video = videoRef.current;
+@@ -101,18 +183,33 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+     if (!active || !source) return null;
+ 
+     return (
+-        <video
+-            ref={videoRef}
+-            key={source}
+-            src={source}
+-            muted
+-            loop
+-            playsInline
+-            preload="auto"
+-            aria-hidden
+-            className="absolute inset-0 h-full w-full pointer-events-none"
+-            style={{ opacity, objectFit: fit }}
+-        />
++        <>
++            {ghost && (
++                <div className="folia-video-layer is-leaving" style={layerStyle(opacity)} aria-hidden>
++                    <video
++                        ref={ghostRef}
++                        key={ghost.src}
++                        src={ghost.src}
++                        muted
++                        loop
++                        playsInline
++                        preload="auto"
++                        style={{ objectFit: fit }}
++                    />
++                </div>
++            )}
++            <div key={source} className="folia-video-layer is-entering" style={layerStyle(opacity)} aria-hidden>
++                <video
++                    ref={videoRef}
++                    src={source}
++                    muted
++                    loop
++                    playsInline
++                    preload="auto"
++                    style={{ objectFit: fit }}
++                />
++            </div>
++        </>
+     );
+ };
+ 
 diff --git a/src/components/wall/WallToolsQueueIslandHeader.tsx b/src/components/wall/WallToolsQueueIslandHeader.tsx
 index 977899cb..ac8ee794 100644
 --- a/src/components/wall/WallToolsQueueIslandHeader.tsx
@@ -1105,11 +1446,107 @@ index 32013248..85bb52b5 100644
          if (appVersion) {
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
+diff --git a/src/i18n/locales/en.ts b/src/i18n/locales/en.ts
+index 3e99f4c0..98a12830 100644
+--- a/src/i18n/locales/en.ts
++++ b/src/i18n/locales/en.ts
+@@ -4732,6 +4732,19 @@ export default {
+     "videoLayerPickFile": "Choose video",
+     "videoLayerRegrant": "Allow access again",
+     "videoLayerClearFile": "Clear local video",
++    "videoLayerLibraryDesc": "Save several videos on this device; they are restored after a restart, with no need to upload again.",
++    "videoLayerLibraryNote": "Videos are kept in the app's private data; uninstalling the app or clearing its data removes them.",
++    "videoLayerAddFile": "Add videos",
++    "videoLayerAdding": "Saving…",
++    "videoLayerAddDone": "Saved {{count}} video(s)",
++    "videoLayerAddPartial": "Saved {{added}} video(s); {{failed}} could not be saved",
++    "videoLayerAddFailed": "Could not save the videos. Please try again.",
++    "videoLayerQuotaFailed": "Not enough storage space; the videos were not saved.",
++    "videoLayerCurrentTag": "Current",
++    "videoLayerUseFile": "Use this video",
++    "videoLayerRemoveFile": "Remove this video",
++    "videoLayerRandom": "Shuffle videos",
++    "videoLayerRandomDesc": "While playing, switch to a random saved video every 45–90 seconds (needs at least 2 saved videos).",
+     "videoLayerPickFailed": "Could not open the video",
+     "videoLayerUrl": "Video URL",
+     "videoLayerUrlDesc": "Used when no local video is chosen.",
+diff --git a/src/i18n/locales/in.ts b/src/i18n/locales/in.ts
+index 2b8c418e..d69ddecb 100644
+--- a/src/i18n/locales/in.ts
++++ b/src/i18n/locales/in.ts
+@@ -4732,6 +4732,19 @@ export default {
+     "videoLayerPickFile": "Pilih video",
+     "videoLayerRegrant": "Izinkan akses lagi",
+     "videoLayerClearFile": "Hapus video lokal",
++    "videoLayerLibraryDesc": "Save several videos on this device; they are restored after a restart, with no need to upload again.",
++    "videoLayerLibraryNote": "Videos are kept in the app's private data; uninstalling the app or clearing its data removes them.",
++    "videoLayerAddFile": "Add videos",
++    "videoLayerAdding": "Saving…",
++    "videoLayerAddDone": "Saved {{count}} video(s)",
++    "videoLayerAddPartial": "Saved {{added}} video(s); {{failed}} could not be saved",
++    "videoLayerAddFailed": "Could not save the videos. Please try again.",
++    "videoLayerQuotaFailed": "Not enough storage space; the videos were not saved.",
++    "videoLayerCurrentTag": "Current",
++    "videoLayerUseFile": "Use this video",
++    "videoLayerRemoveFile": "Remove this video",
++    "videoLayerRandom": "Shuffle videos",
++    "videoLayerRandomDesc": "While playing, switch to a random saved video every 45–90 seconds (needs at least 2 saved videos).",
+     "videoLayerPickFailed": "Tidak dapat membuka video",
+     "videoLayerUrl": "URL video",
+     "videoLayerUrlDesc": "Dipakai saat tidak ada video lokal yang dipilih.",
+diff --git a/src/i18n/locales/vi.ts b/src/i18n/locales/vi.ts
+index 820e7a17..7a746566 100644
+--- a/src/i18n/locales/vi.ts
++++ b/src/i18n/locales/vi.ts
+@@ -4732,6 +4732,19 @@ export default {
+     "videoLayerPickFile": "Chọn video",
+     "videoLayerRegrant": "Cấp lại quyền truy cập",
+     "videoLayerClearFile": "Xóa video nội bộ",
++    "videoLayerLibraryDesc": "Save several videos on this device; they are restored after a restart, with no need to upload again.",
++    "videoLayerLibraryNote": "Videos are kept in the app's private data; uninstalling the app or clearing its data removes them.",
++    "videoLayerAddFile": "Add videos",
++    "videoLayerAdding": "Saving…",
++    "videoLayerAddDone": "Saved {{count}} video(s)",
++    "videoLayerAddPartial": "Saved {{added}} video(s); {{failed}} could not be saved",
++    "videoLayerAddFailed": "Could not save the videos. Please try again.",
++    "videoLayerQuotaFailed": "Not enough storage space; the videos were not saved.",
++    "videoLayerCurrentTag": "Current",
++    "videoLayerUseFile": "Use this video",
++    "videoLayerRemoveFile": "Remove this video",
++    "videoLayerRandom": "Shuffle videos",
++    "videoLayerRandomDesc": "While playing, switch to a random saved video every 45–90 seconds (needs at least 2 saved videos).",
+     "videoLayerPickFailed": "Không thể mở video",
+     "videoLayerUrl": "URL video",
+     "videoLayerUrlDesc": "Dùng khi chưa chọn video nội bộ.",
+diff --git a/src/i18n/locales/zh-CN.ts b/src/i18n/locales/zh-CN.ts
+index ed719072..785d1abf 100644
+--- a/src/i18n/locales/zh-CN.ts
++++ b/src/i18n/locales/zh-CN.ts
+@@ -4733,6 +4733,19 @@ export default {
+     "videoLayerPickFile": "选择视频",
+     "videoLayerRegrant": "重新授权访问",
+     "videoLayerClearFile": "清除本地视频",
++    "videoLayerLibraryDesc": "保存多个视频到本机，重启应用后自动恢复，无需重新上传。",
++    "videoLayerLibraryNote": "视频保存在应用私有数据中；卸载应用或清除应用数据会一并删除。",
++    "videoLayerAddFile": "添加视频",
++    "videoLayerAdding": "正在保存…",
++    "videoLayerAddDone": "已保存 {{count}} 个视频",
++    "videoLayerAddPartial": "已保存 {{added}} 个视频，{{failed}} 个未能保存",
++    "videoLayerAddFailed": "视频保存失败，请重试",
++    "videoLayerQuotaFailed": "剩余存储空间不足，视频未能保存",
++    "videoLayerCurrentTag": "当前",
++    "videoLayerUseFile": "设为当前视频",
++    "videoLayerRemoveFile": "删除该视频",
++    "videoLayerRandom": "随机切换",
++    "videoLayerRandomDesc": "播放时约每 45–90 秒随机换一个已保存的视频（至少保存 2 个后可用）。",
+     "videoLayerPickFailed": "无法打开该视频",
+     "videoLayerUrl": "视频 URL",
+     "videoLayerUrlDesc": "未选择本地视频时使用。",
 diff --git a/src/index.css b/src/index.css
-index 45c14daa..a35c1a89 100644
+index 45c14daa..bb543905 100644
 --- a/src/index.css
 +++ b/src/index.css
-@@ -462,3 +462,388 @@ html[data-click-through='active'] body .click-through-interactive * {
+@@ -462,3 +462,423 @@ html[data-click-through='active'] body .click-through-interactive * {
      animation: none;
      opacity: 0.9;
  }
@@ -1498,6 +1935,41 @@ index 45c14daa..a35c1a89 100644
 +    padding-right: 12px;
 +    border-radius: 10px;
 +}
++
++
++/* ============================================================================
++   Video layer: saved-video cross-fade (Folia Android video library, 0.8.4-android.22)
++   ============================================================================ */
++.folia-video-layer {
++    position: absolute;
++    inset: 0;
++    pointer-events: none;
++    opacity: var(--folia-vl-opacity, 1);
++}
++.folia-video-layer > video {
++    position: absolute;
++    inset: 0;
++    display: block;
++    width: 100%;
++    height: 100%;
++    pointer-events: none;
++}
++/* Fade the video inside its wrapper so the wrapper's opacity (the user's opacity setting) always
++   applies live; the cross-fade only animates the picture itself. */
++@keyframes folia-video-layer-in {
++    from { opacity: 0; }
++    to { opacity: 1; }
++}
++@keyframes folia-video-layer-out {
++    from { opacity: 1; }
++    to { opacity: 0; }
++}
++.folia-video-layer.is-entering > video {
++    animation: folia-video-layer-in 650ms ease both;
++}
++.folia-video-layer.is-leaving > video {
++    animation: folia-video-layer-out 650ms ease both;
++}
 diff --git a/src/library/core/home/foliaHomeModel.ts b/src/library/core/home/foliaHomeModel.ts
 index 00aa38d7..d7a33d07 100644
 --- a/src/library/core/home/foliaHomeModel.ts
@@ -1620,6 +2092,520 @@ index 6fa032a8..5ce7478c 100644
                  // 卡片封面右上角悬浮的「收藏到歌单」（应用的歌单选择器，含「我喜欢」）。
                  'save-to-playlist',
                  'filter',
+diff --git a/src/services/appDatabase.ts b/src/services/appDatabase.ts
+index 9ec22df1..c877a329 100644
+--- a/src/services/appDatabase.ts
++++ b/src/services/appDatabase.ts
+@@ -24,6 +24,16 @@ export interface ThemeRegistryRecord {
+   [key: string]: unknown;
+ }
+ 
++/** One video saved for the lyric-background video layer (Folia Android multi-video library). */
++export interface VideoLayerVideoRecord {
++  id: string;
++  name: string;
++  size: number;
++  type: string;
++  addedAt: number;
++  blob: Blob;
++}
++
+ export class AppDatabase extends Dexie {
+   session!: Table<unknown, string>;
+   api_cache!: Table<StoredCacheEntry, string>;
+@@ -35,6 +45,7 @@ export class AppDatabase extends Dexie {
+   local_library_entities!: Table<LocalLibraryEntity, string>;
+   local_library_assignments!: Table<LocalLibraryAssignment, string>;
+   local_cover_assets!: Table<LocalCoverAsset, string>;
++  video_layer_videos!: Table<VideoLayerVideoRecord, string>;
+ 
+   constructor(name = APP_DATABASE_NAME) {
+     super(name);
+@@ -124,6 +135,22 @@ export class AppDatabase extends Dexie {
+       else delete song.albumContextKey;
+     }));
+ 
++    // Folia Android: user-saved videos for the video layer. A store of its own so clearing the
++    // caches (lyrics, covers, analysis) never removes them; blobs stay in the app's IndexedDB.
++    this.version(1.1).stores({
++      session: '',
++      api_cache: 'key',
++      user_cache: 'key',
++      media_cache: 'key',
++      metadata_cache: 'key',
++      local_music: 'id, localCoverAssetId, albumContextKey',
++      theme_registry: 'fingerprint',
++      local_library_entities: 'id, kind, *normalizedAliases, mergedInto, needsReview, createdAt',
++      local_library_assignments: 'songId, *artistEntityIds, albumEntityId, artistOrigin, albumOrigin',
++      local_cover_assets: 'id',
++      video_layer_videos: 'id, addedAt',
++    });
++
+     this.on('versionchange', event => {
+       this.close();
+       if (typeof window !== 'undefined') {
+diff --git a/src/services/videoLayerFile.ts b/src/services/videoLayerFile.ts
+index c0119c9c..4d98e049 100644
+--- a/src/services/videoLayerFile.ts
++++ b/src/services/videoLayerFile.ts
+@@ -95,3 +95,24 @@ export const readVideoLayerFileHandle = async (
+         return { status: 'missing' };
+     }
+ };
++
++/** Picks one or more videos for the persisted video library; [] when the user cancels. */
++export const pickVideoLayerFiles = (): Promise<File[]> => new Promise((resolve) => {
++    const input = document.createElement('input');
++    input.type = 'file';
++    input.accept = 'video/*';
++    input.multiple = true;
++    input.style.display = 'none';
++    let settled = false;
++    const finish = (files: File[]) => {
++        if (settled) return;
++        settled = true;
++        try { input.remove(); } catch { /* ignore */ }
++        resolve(files);
++    };
++    input.addEventListener('change', () => finish(Array.from(input.files ?? [])), { once: true });
++    input.addEventListener('cancel', () => finish([]), { once: true });
++    document.body.appendChild(input);
++    input.click();
++});
++
+diff --git a/src/services/videoLayerLibrary.ts b/src/services/videoLayerLibrary.ts
+new file mode 100644
+index 00000000..aedcac90
+--- /dev/null
++++ b/src/services/videoLayerLibrary.ts
+@@ -0,0 +1,56 @@
++import { appDatabase, type VideoLayerVideoRecord } from './appDatabase';
++
++// src/services/videoLayerLibrary.ts
++// Persisted library of user-picked background videos for the video layer (Folia Android).
++// Files are copied into the app's IndexedDB (its own `video_layer_videos` store, never touched by
++// cache clearing), so a pick survives restarts without asking for the file again. Only references
++// to the blobs are read when listing; a blob is loaded when its video becomes active.
++
++export type VideoLayerLibraryItem = {
++    id: string;
++    name: string;
++    size: number;
++    type: string;
++    addedAt: number;
++};
++
++const newVideoId = (): string => (
++    `vl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
++);
++
++const toItem = (record: VideoLayerVideoRecord): VideoLayerLibraryItem => ({
++    id: record.id,
++    name: record.name,
++    size: record.size,
++    type: record.type,
++    addedAt: record.addedAt,
++});
++
++/** All saved videos, oldest first (metadata only). */
++export const listVideoLayerVideos = async (): Promise<VideoLayerLibraryItem[]> => {
++    const rows = await appDatabase.video_layer_videos.orderBy('addedAt').toArray();
++    return rows.map(toItem);
++};
++
++/** Saves a picked video file into IndexedDB; throws DOMException (e.g. QuotaExceededError) on failure. */
++export const saveVideoLayerVideo = async (file: File): Promise<VideoLayerLibraryItem> => {
++    const record: VideoLayerVideoRecord = {
++        id: newVideoId(),
++        name: file.name || `video_${Date.now()}.mp4`,
++        size: file.size || 0,
++        type: file.type || 'video/mp4',
++        addedAt: Date.now(),
++        blob: file,
++    };
++    await appDatabase.video_layer_videos.put(record);
++    return toItem(record);
++};
++
++export const loadVideoLayerVideoBlob = async (id: string): Promise<Blob | null> => {
++    const record = await appDatabase.video_layer_videos.get(id);
++    return record?.blob ?? null;
++};
++
++export const deleteVideoLayerVideo = async (id: string): Promise<void> => {
++    await appDatabase.video_layer_videos.delete(id);
++};
+diff --git a/src/stores/useVideoLayerSettingsStore.ts b/src/stores/useVideoLayerSettingsStore.ts
+index 75402ba7..23f218f1 100644
+--- a/src/stores/useVideoLayerSettingsStore.ts
++++ b/src/stores/useVideoLayerSettingsStore.ts
+@@ -5,22 +5,37 @@ import {
+     clearVideoLayerFileHandle,
+     loadVideoLayerFileHandle,
+     pickVideoLayerFile,
++    pickVideoLayerFiles,
+     readVideoLayerFileHandle,
+     saveVideoLayerFileHandle,
+ } from '../services/videoLayerFile';
++import {
++    deleteVideoLayerVideo,
++    listVideoLayerVideos,
++    loadVideoLayerVideoBlob,
++    saveVideoLayerVideo,
++    type VideoLayerLibraryItem,
++} from '../services/videoLayerLibrary';
++import { isAndroidApp } from '../utils/platform';
+ 
+ // src/stores/useVideoLayerSettingsStore.ts
+ // The built-in video layer behind the lyrics: a muted video (a picked local file, else a URL) that
+ // follows playback. Deliberately outside the appearance import/export payload, and therefore out of
+-// the OBS sources too (they are configured from that same payload). The local file is a handle in
+-// this window's IndexedDB: a shortcode cannot carry it, and an OBS browser source runs in OBS's own
+-// browser profile, which cannot open it.
++// the OBS sources too (they are configured from that same payload).
++//
++// Two local-file backends:
++//  - Desktop Chromium: one picked FileSystemFileHandle kept in IndexedDB (no copy of the video).
++//  - Android app (and browsers without the File System Access picker): a persisted library of
++//    videos copied into the app's IndexedDB (`video_layer_videos`), so picks survive restarts,
++//    several videos can be kept and playback can switch between them at random.
+ 
+ export type VideoLayerFit = 'cover' | 'contain';
+ 
+ /** `needs-permission`: a stored pick exists but the browser wants a click to read it again. */
+ export type VideoLayerLocalFileStatus = 'none' | 'ready' | 'needs-permission';
+ 
++export type VideoLayerAddResult = { added: number; failed: number; quotaExceeded: boolean };
++
+ export const VIDEO_LAYER_OPACITY_BOUNDS = { min: 0.1, max: 1 } as const;
+ const VIDEO_LAYER_OPACITY_DEFAULT = 0.6;
+ 
+@@ -28,6 +43,21 @@ const VIDEO_LAYER_ENABLED_KEY = 'video_layer_enabled';
+ const VIDEO_LAYER_URL_KEY = 'video_layer_url';
+ const VIDEO_LAYER_OPACITY_KEY = 'video_layer_opacity';
+ const VIDEO_LAYER_FIT_KEY = 'video_layer_fit';
++const VIDEO_LAYER_ACTIVE_ID_KEY = 'video_layer_active_id';
++const VIDEO_LAYER_RANDOM_KEY = 'video_layer_random';
++
++const VIDEO_EXT = /\.(mp4|m4v|webm|mov|mkv|ogv|ogg|3gp|avi|flv)$/i;
++const isVideoFile = (file: File): boolean => (
++    file.type ? file.type.startsWith('video/') : VIDEO_EXT.test(file.name || '')
++);
++
++const isQuotaError = (error: unknown): boolean => {
++    if (!error || typeof error !== 'object') return false;
++    const e = error as { name?: string; code?: number; inner?: { name?: string } };
++    if (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
++    if (typeof e.code === 'number' && (e.code === 22 || e.code === 1014)) return true;
++    return e.inner?.name === 'QuotaExceededError';
++};
+ 
+ export const clampVideoLayerOpacity = (value: number) => (
+     Number.isFinite(value)
+@@ -39,17 +69,34 @@ const persistString = (key: string, value: string) => {
+     if (typeof window !== 'undefined') localStorage.setItem(key, value);
+ };
+ 
++const pickOtherVideo = (
++    list: ReadonlyArray<VideoLayerLibraryItem>,
++    currentId: string | null,
++): VideoLayerLibraryItem | null => {
++    if (list.length === 0) return null;
++    const pool = list.filter(item => item.id !== currentId);
++    const candidates = pool.length > 0 ? pool : list;
++    return candidates[Math.floor(Math.random() * candidates.length)] ?? null;
++};
++
+ export type VideoLayerSettingsState = {
+     videoLayerEnabled: boolean;
+     videoLayerUrl: string;
+     videoLayerOpacity: number;
+     videoLayerFit: VideoLayerFit;
+-    /** Runtime only: a blob URL for the picked file, rebuilt from the stored handle on each start. */
++    /** Runtime only: a blob URL for the picked file (or the active saved video), rebuilt on each start. */
+     localFileUrl: string | null;
+     localFileName: string | null;
+     localFileStatus: VideoLayerLocalFileStatus;
+-    /** False where the pick falls back to <input type=file> and is forgotten on restart. */
++    /** False where the pick falls back to <input type=file> and is forgotten on restart (desktop handle mode). */
+     canPersistLocalFile: boolean;
++    /** True in the Android app (and browsers without the File System Access picker): saved video library. */
++    libraryMode: boolean;
++    /** Saved videos (metadata only; blobs live in IndexedDB). */
++    videoLibrary: VideoLayerLibraryItem[];
++    activeVideoId: string | null;
++    /** Switch to another saved video at random while music plays. */
++    randomVideoEnabled: boolean;
+     setVideoLayerEnabled: (enabled: boolean) => void;
+     setVideoLayerUrl: (url: string) => void;
+     setVideoLayerOpacity: (opacity: number) => void;
+@@ -57,10 +104,19 @@ export type VideoLayerSettingsState = {
+     /** Opens the file picker; resolves to the picked name, or null when cancelled. */
+     pickLocalFile: () => Promise<string | null>;
+     clearLocalFile: () => Promise<void>;
+-    /** Rebuilds the pick from the stored handle without prompting. */
++    /** Rebuilds the pick from the stored handle / saved library without prompting. */
+     restoreLocalFile: () => Promise<void>;
+     /** Asks the browser again for a stored pick whose permission lapsed. Needs a user gesture. */
+     regrantLocalFile: () => Promise<void>;
++    /** Android library: picks one or more videos and saves them into IndexedDB. */
++    addLocalVideos: () => Promise<VideoLayerAddResult>;
++    /** Switches the layer to a saved video. */
++    selectLocalVideo: (id: string) => Promise<void>;
++    /** Deletes a saved video (switching away when it was the active one). */
++    removeLocalVideo: (id: string) => Promise<void>;
++    /** Picks a different saved video at random; false when fewer than two are saved. */
++    switchToRandomVideo: () => Promise<boolean>;
++    setRandomVideoEnabled: (enabled: boolean) => void;
+ };
+ 
+ // A pick or clear in this session supersedes the stored one, so it also counts as restored.
+@@ -70,16 +126,24 @@ export const useVideoLayerSettingsStore = create<VideoLayerSettingsState>((set,
+     // Bumped by every pick/clear so a slow restore or re-grant cannot overwrite a newer choice.
+     let fileRevision = 0;
+ 
++    // Object URLs are revoked a little later: the outgoing visually cross-fades for ~650ms and its
++    // ghost keeps reading the old URL while it fades.
++    const releaseUrlLater = (url: string | null) => {
++        if (!url || typeof window === 'undefined') return;
++        window.setTimeout(() => {
++            try { URL.revokeObjectURL(url); } catch { /* ignore */ }
++        }, 1600);
++    };
++
+     const showFile = (file: File) => {
+         const previous = get().localFileUrl;
+-        if (previous) URL.revokeObjectURL(previous);
+-        set({ localFileUrl: URL.createObjectURL(file), localFileName: file.name, localFileStatus: 'ready' });
++        releaseUrlLater(previous);
++        set({ localFileUrl: URL.createObjectURL(file), localFileName: file.name, localFileStatus: 'ready', activeVideoId: null });
+     };
+ 
+     const dropFile = () => {
+-        const previous = get().localFileUrl;
+-        if (previous) URL.revokeObjectURL(previous);
+-        set({ localFileUrl: null, localFileName: null, localFileStatus: 'none' });
++        releaseUrlLater(get().localFileUrl);
++        set({ localFileUrl: null, localFileName: null, localFileStatus: 'none', activeVideoId: null });
+     };
+ 
+     const loadStoredFile = async (request: boolean) => {
+@@ -105,6 +169,117 @@ export const useVideoLayerSettingsStore = create<VideoLayerSettingsState>((set,
+         }
+     };
+ 
++    // ---------------------------------------------------------------- Android saved-video library
++
++    /** Makes the given video (or a sensible fallback) the one the layer shows. */
++    const activateLibraryVideo = async (id: string | null, list?: VideoLayerLibraryItem[]) => {
++        const revision = ++fileRevision;
++        restoreStarted = true;
++        const library = list ?? get().videoLibrary;
++        let target = id && library.some(item => item.id === id) ? id : null;
++        if (!target && library.length > 0) {
++            const saved = get().activeVideoId || getStoredString(VIDEO_LAYER_ACTIVE_ID_KEY, '');
++            if (saved && library.some(item => item.id === saved)) target = saved;
++            else if (get().randomVideoEnabled) target = pickOtherVideo(library, null)?.id ?? null;
++            if (!target) target = library[0].id;
++        }
++        if (list) set({ videoLibrary: list });
++        if (!target) {
++            persistString(VIDEO_LAYER_ACTIVE_ID_KEY, '');
++            dropFile();
++            return;
++        }
++        let blob: Blob | null = null;
++        try {
++            blob = await loadVideoLayerVideoBlob(target);
++        } catch (error) {
++            console.warn('[VideoLayer] Failed to read a saved video:', error);
++        }
++        if (revision !== fileRevision) return;
++        if (!blob) {
++            // Record disappeared under us: forget it and continue with whatever is left.
++            const rest = library.filter(item => item.id !== target);
++            try { await deleteVideoLayerVideo(target); } catch { /* ignore */ }
++            if (revision !== fileRevision) return;
++            set({ videoLibrary: rest });
++            if (rest.length > 0) await activateLibraryVideo(rest[0].id, rest);
++            else dropFile();
++            return;
++        }
++        const item = library.find(entry => entry.id === target);
++        if (!item) {
++            dropFile();
++            return;
++        }
++        const previous = get().localFileUrl;
++        releaseUrlLater(previous);
++        const objectUrl = URL.createObjectURL(blob);
++        persistString(VIDEO_LAYER_ACTIVE_ID_KEY, target);
++        set({
++            videoLibrary: library,
++            activeVideoId: target,
++            localFileUrl: objectUrl,
++            localFileName: item.name,
++            localFileStatus: 'ready',
++        });
++    };
++
++    const restoreLibrary = async () => {
++        const revision = fileRevision;
++        let list: VideoLayerLibraryItem[] = [];
++        try {
++            list = await listVideoLayerVideos();
++        } catch (error) {
++            console.warn('[VideoLayer] Failed to read the saved video library:', error);
++        }
++        if (revision !== fileRevision) return;
++        set({ videoLibrary: list });
++        if (list.length === 0) {
++            persistString(VIDEO_LAYER_ACTIVE_ID_KEY, '');
++            dropFile();
++            return;
++        }
++        const saved = getStoredString(VIDEO_LAYER_ACTIVE_ID_KEY, '');
++        await activateLibraryVideo(saved || null, list);
++    };
++
++    const addFilesToLibrary = async (files: File[]): Promise<VideoLayerAddResult> => {
++        const candidates = files.filter(isVideoFile);
++        let added = 0;
++        let quotaExceeded = false;
++        let firstAddedId: string | null = null;
++        try { await navigator.storage?.persist?.(); } catch { /* best effort */ }
++        for (const file of candidates) {
++            try {
++                const item = await saveVideoLayerVideo(file);
++                added += 1;
++                if (!firstAddedId) firstAddedId = item.id;
++            } catch (error) {
++                console.warn('[VideoLayer] Saving a video failed:', error);
++                if (isQuotaError(error)) {
++                    quotaExceeded = true;
++                    break;
++                }
++            }
++        }
++        const failed = Math.max(0, files.length - added);
++        let library: VideoLayerLibraryItem[] = [];
++        try {
++            library = await listVideoLayerVideos();
++        } catch (error) {
++            console.warn('[VideoLayer] Failed to list saved videos:', error);
++            library = get().videoLibrary;
++        }
++        if (added > 0) {
++            const target = firstAddedId ?? library[library.length - 1]?.id ?? null;
++            await activateLibraryVideo(target, library);
++            get().setVideoLayerEnabled(true);
++        } else {
++            set({ videoLibrary: library });
++        }
++        return { added, failed, quotaExceeded };
++    };
++
+     return {
+         videoLayerEnabled: getStoredBoolean(VIDEO_LAYER_ENABLED_KEY, false),
+         videoLayerUrl: getStoredString(VIDEO_LAYER_URL_KEY, ''),
+@@ -114,6 +289,10 @@ export const useVideoLayerSettingsStore = create<VideoLayerSettingsState>((set,
+         localFileName: null,
+         localFileStatus: 'none',
+         canPersistLocalFile: canPersistVideoLayerFile(),
++        libraryMode: isAndroidApp() || !canPersistVideoLayerFile(),
++        videoLibrary: [],
++        activeVideoId: null,
++        randomVideoEnabled: getStoredBoolean(VIDEO_LAYER_RANDOM_KEY, true),
+         setVideoLayerEnabled: (enabled) => {
+             set({ videoLayerEnabled: enabled });
+             setStoredBoolean(VIDEO_LAYER_ENABLED_KEY, enabled);
+@@ -132,7 +311,18 @@ export const useVideoLayerSettingsStore = create<VideoLayerSettingsState>((set,
+             set({ videoLayerFit: fit });
+             persistString(VIDEO_LAYER_FIT_KEY, fit);
+         },
++        setRandomVideoEnabled: (enabled) => {
++            set({ randomVideoEnabled: enabled });
++            setStoredBoolean(VIDEO_LAYER_RANDOM_KEY, enabled);
++        },
+         pickLocalFile: async () => {
++            if (get().libraryMode) {
++                const files = await pickVideoLayerFiles();
++                if (files.length === 0) return null;
++                restoreStarted = true;
++                const result = await addFilesToLibrary(files);
++                return result.added > 0 ? (files.find(isVideoFile)?.name ?? null) : null;
++            }
+             const picked = await pickVideoLayerFile();
+             if (!picked) return null;
+             fileRevision += 1;
+@@ -144,13 +334,65 @@ export const useVideoLayerSettingsStore = create<VideoLayerSettingsState>((set,
+             return picked.file.name;
+         },
+         clearLocalFile: async () => {
++            if (get().libraryMode) {
++                const active = get().activeVideoId;
++                if (active) await get().removeLocalVideo(active);
++                return;
++            }
+             fileRevision += 1;
+             restoreStarted = true;
+             dropFile();
+             await clearVideoLayerFileHandle();
+         },
+-        restoreLocalFile: () => loadStoredFile(false),
+-        regrantLocalFile: () => loadStoredFile(true),
++        restoreLocalFile: () => {
++            if (get().libraryMode) return restoreLibrary();
++            return loadStoredFile(false);
++        },
++        regrantLocalFile: () => (get().libraryMode ? Promise.resolve() : loadStoredFile(true)),
++        addLocalVideos: async () => {
++            if (!get().libraryMode) {
++                const name = await get().pickLocalFile();
++                return { added: name ? 1 : 0, failed: 0, quotaExceeded: false };
++            }
++            const files = await pickVideoLayerFiles();
++            if (files.length === 0) return { added: 0, failed: 0, quotaExceeded: false };
++            restoreStarted = true;
++            return addFilesToLibrary(files);
++        },
++        selectLocalVideo: async (id) => {
++            if (!get().libraryMode) return;
++            await activateLibraryVideo(id, get().videoLibrary);
++        },
++        removeLocalVideo: async (id) => {
++            if (!get().libraryMode) return;
++            try {
++                await deleteVideoLayerVideo(id);
++            } catch (error) {
++                console.warn('[VideoLayer] Failed to delete a saved video:', error);
++            }
++            const list = get().videoLibrary.filter(item => item.id !== id);
++            const wasActive = get().activeVideoId === id;
++            set({ videoLibrary: list });
++            if (wasActive) {
++                let nextId: string | null = null;
++                if (list.length > 0) {
++                    nextId = get().randomVideoEnabled
++                        ? (pickOtherVideo(list, id)?.id ?? list[0].id)
++                        : list[0].id;
++                }
++                await activateLibraryVideo(nextId, list);
++            } else if (list.length === 0) {
++                dropFile();
++            }
++        },
++        switchToRandomVideo: async () => {
++            const { libraryMode, videoLibrary, activeVideoId } = get();
++            if (!libraryMode || videoLibrary.length < 2) return false;
++            const next = pickOtherVideo(videoLibrary, activeVideoId);
++            if (!next || next.id === activeVideoId) return false;
++            await activateLibraryVideo(next.id, videoLibrary);
++            return true;
++        },
+     };
+ });
+ 
 diff --git a/src/utils/platform.ts b/src/utils/platform.ts
 index 24882280..4b07abc4 100644
 --- a/src/utils/platform.ts

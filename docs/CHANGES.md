@@ -2,7 +2,7 @@
 
 Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e3498c132630b546` (2026-12-24).
 
-所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（42 个文件，约 +637 / −206 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
+所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（51 个文件，约 +1286 / −252 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
 
 ## 1. 功能删减（按维护者要求）
 
@@ -48,6 +48,18 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 - **新增类名钩子**（仅用于 Android CSS，不影响桌面/网页行为）：`st-tabs` / `st-tab-btn` / `st-tab-mark`、`st-seg` / `st-seg-btn`、`st-toggle` / `st-toggle-knob`、`st-btn` / `st-btn-quiet`、`st-info-btn`、`st-search-field` / `st-search-clear`、`st-compact-nav` / `st-nav-btn`、`st-select-trigger` / `st-select-option` / `st-select-menu`、`st-menu-item`、`st-chips` / `st-chip`、`st-settings-window` / `st-content-scroll` / `st-page-summary`、`st-sheet-close` / `st-sheet-btn`；自定义下拉紧凑项行高 30→36px（同步 `COMPACT_METRICS`）。
 - 版本 `0.8.4-android.21`（versionCode 21）；重新构建 `assets/www` 与 APK。
 
+## 7. 视频层：持久化视频库 + 多视频随机切换（0.8.4-android.22）
+
+- **持久化视频库**（Android 应用 / 不支持 File System Access 的环境）：
+  - `AppDatabase` 新增 Dexie schema `1.1`，独立对象仓库 `video_layer_videos`（`id, addedAt`，记录含 `name/size/type/addedAt/blob`），与缓存表分开，清理歌词/封面/缓存不会误删视频；已有数据库从 1/0.9 无损升级。
+  - 新增 `src/services/videoLayerLibrary.ts`：列出、保存、读取 Blob、删除；`pickVideoLayerFiles()` 使用 `<input type=file multiple accept=video/*>` 一次选多个视频。
+  - `useVideoLayerSettingsStore` 增加 `libraryMode / videoLibrary / activeVideoId / randomVideoEnabled` 与 `addLocalVideos / selectLocalVideo / removeLocalVideo / switchToRandomVideo / setRandomVideoEnabled`；视频以 Blob 存入 IndexedDB，启动时由 `ensureVideoLayerFileRestored()` 自动恢复上次当前视频（本地仅保存元数据与当前 id）；桌面 Chromium 原来的单文件句柄逻辑保持不变。
+  - 存储不足（`QuotaExceededError`）单独识别并提示；对象 URL 延迟 1.6s 释放以支持淡出过渡。
+- **播放页设置（视频层分组）**：移除单文件「选择视频」在 Android 上的会话级限制，改为「视频库」：`添加视频`（可多选，保存后自动启用并设为当前）、每个视频一行（文件名、大小、「当前」标签、设为当前按钮、删除按钮）、`随机切换` 开关（至少 2 个视频时可用）；添加成功/部分失败/空间不足通过状态提示反馈。
+- **播放层**：`VideoLayer` 用双 `<video>`（当前 + 上一段残影）实现 650ms 淡入淡出切换，封装层透明度实时跟随「不透明度」设置；在随机模式、视频层开启、已保存 ≥2 个视频且音乐播放中时，按 45–90 秒随机间隔切换到另一个随机视频（暂停/隐藏时停止计时）。
+- 新增 i18n 文案（zh-CN / en / in / vi 键齐全），版本 `0.8.4-android.22`（versionCode 22）。
+- 验证：headless Chrome (800×360) 真页面操作：添加 `beach.mp4` + `city.mp4` → IndexedDB 出现 2 条记录、设置列表显示 2 行与「当前」标签、Toast「已保存 2 个视频」；刷新页面后仍显示 2 个视频并恢复当前选择；点「设为当前」切换成功；删除非当前视频后 IndexedDB 与列表剩余 1 条。`tsc` 无新增错误。
+
 ## 版本记录
 
 | versionName | 说明 |
@@ -71,3 +83,4 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 | 0.8.4-android.17–19 | 内部迭代（未单独公开发布）：播控与诊断细节打磨；修复暂停后无法继续播放（不再暂停 WebView） |
 | 0.8.4-android.20 | 首个公开发布版本：整理仓库与构建脚本，仅保留酷狗 / QQ 音乐 / 网易云音乐三个在线音源 |
 | 0.8.4-android.21 | 安卓触控 UI 与组件打磨：设置紧凑顶栏 + 全宽双列（600px 起）、大号触控控件（页签/分段/按钮/下拉/滑块/开关热区）、卡片圆角与行高、帮助页隐藏键盘表、双列滚动高亮修复、主页书脊加大 |
+| 0.8.4-android.22 | 视频层视频库：多视频添加并持久化到应用数据（重启自动恢复）、列表管理/设为当前/删除、播放时 45–90 秒随机切换 + 650ms 淡入淡出；Android 设置页不再每次重新选视频 |
