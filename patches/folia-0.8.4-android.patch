@@ -1,0 +1,991 @@
+diff --git a/index.html b/index.html
+index 39ec48ce..882431dc 100644
+--- a/index.html
++++ b/index.html
+@@ -2,7 +2,7 @@
+ <html lang="en">
+   <head>
+     <meta charset="UTF-8" />
+-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+     <meta name="referrer" content="no-referrer" />
+     <meta name="description" content="一个动态歌词播放器，支持 AI 主题生成" />
+     <meta name="theme-color" content="#09090b" />
+diff --git a/sources/qq/core/qqSelfCheck.ts b/sources/qq/core/qqSelfCheck.ts
+index e36df222..58dff076 100644
+--- a/sources/qq/core/qqSelfCheck.ts
++++ b/sources/qq/core/qqSelfCheck.ts
+@@ -24,6 +24,9 @@ const isMisplacedLoopbackApi = (remoteBase: string): boolean => {
+     try {
+         const api = new URL(remoteBase, window.location.href);
+         if (!isLoopbackHost(api.hostname)) return false;
++        // Folia Android: a same-origin API (relative apiBase such as "/qq" or "/netease") is served by this page's
++        // own loopback server, which reverse-proxies to the on-device backend. That is not a misplaced API.
++        if (api.origin === window.location.origin) return false;
+         const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+         return !isLoopbackHost(window.location.hostname) || MOBILE_UA.test(userAgent);
+     } catch {
+diff --git a/src/App.tsx b/src/App.tsx
+index 113338a8..f7dd54a4 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -6,8 +6,6 @@ import { loadCachedOrFetchCover } from './services/coverCache';
+ import SceneHost from './components/scenes/engine/SceneHost';
+ import CommandPalette from './components/command-palette/CommandPalette';
+ import AddToPlaylistHost from './components/app/AddToPlaylistHost';
+-import ScratchpadHost from './components/app/scratchpad/ScratchpadHost';
+-import { SongNotePinHost } from './components/song-notes/SongNoteProgress';
+ import { useScratchpadPlayback, useScratchpadQueuePort } from './components/app/scratchpad/useScratchpadPlayback';
+ import { useCommandPalette } from './components/command-palette/useCommandPalette';
+ import { useCommandPaletteContext } from './hooks/useCommandPaletteContext';
+@@ -22,7 +20,6 @@ import LoginHost from './components/login/LoginHost';
+ import { useSettingsDialogModel } from './components/app/dialogs/useSettingsDialogModel';
+ import AppOverlays from './components/app/overlays/AppOverlays';
+ import SurfacePlaybackHost from './components/app/playback/surface/SurfacePlaybackHost';
+-import PonderHost from './components/ponder/PonderHost';
+ // Lazy so animejs (~38KB gz) stays out of the bootstrap chunk: this overlay only ever draws when the
+ // animation switch is on AND the mode is automix, both off by default, so it is mounted only then.
+ const AutomixTransitionAnimation = lazy(() => import('./components/app/overlays/AutomixTransitionAnimation'));
+@@ -30,7 +27,6 @@ const loadLattice = () => import('./components/app/lattice/Lattice');
+ const Lattice = lazy(loadLattice);
+ import { useVisualizerAroundWall, wallExitCompleted, WALL_LAYER } from './components/app/lattice/wallLayer';
+ import { useMorphKeepsHost } from './components/collectionFlight';
+-import { UserGuideModal } from './components/modal/UserGuideModal';
+ import ReleaseNotesDialog from './components/modal/ReleaseNotesDialog';
+ import LegacyModelsPrompt from './components/modal/LegacyModelsPrompt';
+ import { PlaybackEntryViewPrompt } from './components/modal/playback-entry-view/PlaybackEntryViewPrompt';
+@@ -2916,10 +2912,6 @@ export default function App() {
+             {/* 旧版 automix 模型留在用户自选目录里时，问一次要不要删；没有就什么都不画。 */}
+             <LegacyModelsPrompt isDaylight={isDaylight} />
+ 
+-            {/* 思索教程。常驻的只有悬停探测和提示胶囊；教程层自己走 React.lazy，
+-                animejs 不进 bootstrap chunk。 */}
+-            <PonderHost theme={theme} isDaylight={isDaylight} />
+-
+             {currentView === 'player' && !(isLyricMatchOpen && isLocalPlaybackSong(currentSong)) && (
+                 <PlayerPanel model={playerPanelModel} />
+             )}
+@@ -2937,17 +2929,6 @@ export default function App() {
+                 isFoliaSongLiked={isFoliaSongLiked}
+             />
+ 
+-            {/* 速记簿：左缘的把手与滑出的抽屉，非模态，三个视图里都在；播放页隐藏 UI 时把手跟着藏起来。 */}
+-            <ScratchpadHost
+-                isDaylight={isDaylight}
+-                playback={scratchpadPlayback}
+-                queue={scratchpadQueue}
+-                isHandleHidden={currentView === 'player' && isPlayerChromeHidden}
+-            />
+-
+-            {/* 胶囊槽位「记下这个时刻」弹出的小框：全局一份，钉在点下的那个按钮上方。 */}
+-            <SongNotePinHost />
+-
+             <CommandPalette
+                 activeIndex={commandPalette.activeIndex}
+                 activePreview={commandPalette.activePreview}
+@@ -2986,7 +2967,6 @@ export default function App() {
+                 isDaylight={isDaylight}
+                 onClose={startupExperience.closeReleaseNotes}
+             />
+-            <UserGuideModal theme={theme} />
+             <PlaybackEntryViewPrompt theme={theme} />
+             <LocalFolderAccessPrompt theme={theme} />
+             <QishuiRetiredPrompt />
+diff --git a/src/components/UnifiedPanel.tsx b/src/components/UnifiedPanel.tsx
+index 5816a030..53b142a9 100644
+--- a/src/components/UnifiedPanel.tsx
++++ b/src/components/UnifiedPanel.tsx
+@@ -29,7 +29,6 @@ import { usePlayerPanelTabShortcut } from '../hooks/usePlayerPanelTabShortcut';
+ import { FOLIUM_PANEL_TAB_PREFIX, FoliumPanelTabBody, useFoliumPanelTabs } from '../mods/folium/registries/playerPanelTabs';
+ import { countRender } from '../dev/renderCount';
+ import { useAppViewStore } from '../stores/useAppViewStore';
+-import { openScratchpadQueueCanvas } from '../stores/useScratchpadStore';
+ import { getEditableLocalSongId, openLocalSongEditor } from './app/local-song-edit/localSongEdit';
+ 
+ // src/components/UnifiedPanel.tsx
+@@ -437,11 +436,6 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
+                         onMoveSongToEnd={onMoveSongToEnd}
+                         onMoveSongToNext={onMoveSongToNext}
+                         onOpenLattice={queue.onOpenLattice}
+-                        // 在速记簿里展开队列：面板收起来，让开给展开的速记簿画布。
+-                        onOpenScratchpadQueue={() => {
+-                            openScratchpadQueueCanvas();
+-                            onToggle();
+-                        }}
+                         canSavePlaylist={canSaveQueueAsPlaylist(currentSong, playQueue)}
+                         onSaveCurrentQueueAsPlaylist={onSaveCurrentQueueAsPlaylist}
+                         isDaylight={isDaylight}
+diff --git a/src/components/app/lattice/LatticeQuickActions.tsx b/src/components/app/lattice/LatticeQuickActions.tsx
+index 718d6862..0ea8f02b 100644
+--- a/src/components/app/lattice/LatticeQuickActions.tsx
++++ b/src/components/app/lattice/LatticeQuickActions.tsx
+@@ -27,17 +27,6 @@ const LatticeQuickActions = ({ tile, width, expanded }: LatticeQuickActionsProps
+     if (width < LATTICE_QUICK_ACTIONS_MIN_WIDTH) return null;
+     const { song } = tile;
+     const buttons = [
+-        ...(!isStagePlaybackSong(song)
+-            ? [{
+-                id: 'collect',
+-                label: t('scratchpad.collect'),
+-                icon: NotebookPen,
+-                // 收进来的一行小字写从哪来的：队列海报是播放队列，探索页的海报是它所在的那一栏。
+-                run: () => collectToScratchpad([song], tile.label === undefined
+-                    ? { label: t('scratchpad.originQueue') }
+-                    : tile.heading ? { label: t('scratchpad.originExploreSection', { section: tile.heading }) } : undefined),
+-            }]
+-            : []),
+         ...(canOpenPlaylistPickerFor(song)
+             ? [{ id: 'save-to-playlist', label: t('playlist.saveToPlaylist'), icon: Star, run: () => openAddSongsToPlaylist([song]) }]
+             : []),
+diff --git a/src/components/app/search/SearchWorkspace.tsx b/src/components/app/search/SearchWorkspace.tsx
+index 36214226..7bc7eeb0 100644
+--- a/src/components/app/search/SearchWorkspace.tsx
++++ b/src/components/app/search/SearchWorkspace.tsx
+@@ -255,7 +255,6 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
+                                         onScrollTopChange={setSearchScrollTop}
+                                         onPlayTrack={onPlayTrack}
+                                         onAddTrackToQueue={onAddTrackToQueue}
+-                                        onCollectTrack={collectTrack}
+                                         canSaveTrackToPlaylist={canOpenPlaylistPickerFor}
+                                         onSaveTrackToPlaylist={saveTrackToPlaylist}
+                                         onOpenArtist={onOpenArtist}
+diff --git a/src/components/command-palette/commands/index.ts b/src/components/command-palette/commands/index.ts
+index ac2104e6..efe400a2 100644
+--- a/src/components/command-palette/commands/index.ts
++++ b/src/components/command-palette/commands/index.ts
+@@ -10,8 +10,6 @@ import { settingsCommands } from './settingsCommands';
+ import { hifiCommands } from './hifiCommands';
+ import { navigationCommands } from './navigationCommands';
+ import { panelCommands } from './panelCommands';
+-import { scratchpadCommands } from './scratchpadCommands';
+-import { songNoteCommands } from './songNoteCommands';
+ import { modsCommands } from './modsCommands';
+ import { visualizerCommands } from './visualizerCommands';
+ import { sceneCommands } from './sceneCommands';
+@@ -90,12 +88,10 @@ export const ALL_COMMAND_PALETTE_COMMANDS: CommandPaletteCommand[] = assertExecu
+     ...hifiCommands,
+     ...navigationCommands,
+     ...panelCommands,
+-    ...scratchpadCommands,
+-    ...songNoteCommands,
+     ...modsCommands,
+     ...visualizerCommands,
+     ...sceneCommands,
+-])));
++])).filter(command => !/(ponder|scratchpad|song-notes|collect-filtered)/i.test(command.id)));
+ 
+ export const OPEN_HOTKEY_INDEX = buildOpenHotkeyIndex(ALL_COMMAND_PALETTE_COMMANDS);
+ 
+diff --git a/src/components/modal/SettingsModal.tsx b/src/components/modal/SettingsModal.tsx
+index 7bb715bb..9ae33fbd 100644
+--- a/src/components/modal/SettingsModal.tsx
++++ b/src/components/modal/SettingsModal.tsx
+@@ -1206,7 +1206,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+             transition={shellTransition}
+             data-folia-keyboard-window="true"
+             data-ponder-page-scope={activeTab === 'help' ? 'help-page' : 'settings-page'}
+-            className="fixed inset-0 z-[100] flex items-center justify-center px-4 py-8 sm:px-5 sm:py-12"
++            className="fixed inset-0 z-[100] flex items-center justify-center px-2 py-1.5 sm:px-4 sm:py-2 md:px-5 md:py-12"
+             style={{ backgroundColor: overlayBackground }}
+             onMouseDown={handleOverlayMouseDown}
+             onClick={(event) => handleBackdropClose(event, onClose)}
+@@ -1217,7 +1217,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+                 role="dialog"
+                 aria-modal="true"
+                 aria-label={t('options.settingsWindowName')}
+-                className="st-window relative flex h-[90vh] w-full flex-col overflow-hidden rounded-2xl bg-[var(--st-win)] text-[color:var(--st-t1)] shadow-[0_36px_90px_rgba(0,0,0,0.5),0_0_0_1px_var(--st-line2)] md:grid md:h-[86vh] md:w-[960px] md:grid-cols-[212px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
++                className="st-window relative flex h-[95vh] w-full flex-col overflow-hidden rounded-2xl bg-[var(--st-win)] text-[color:var(--st-t1)] shadow-[0_36px_90px_rgba(0,0,0,0.5),0_0_0_1px_var(--st-line2)] md:grid md:h-[88vh] md:w-[min(980px,96vw)] md:grid-cols-[212px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
+                 style={{ ...settingsTokens(isDaylight, theme), ...kitMotionTokens(reducedKitMotion) }}
+                 onClick={(event) => event.stopPropagation()}
+             >
+@@ -1269,7 +1269,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+                         />
+                         <div
+                             ref={contentScrollRef}
+-                            className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-12 md:px-8 md:pb-16 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-4 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[var(--st-fill2)] [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-3"
++                            className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-8 sm:px-4 sm:pb-10 md:px-8 md:pb-16 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-4 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[var(--st-fill2)] [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-3"
+                         >
+                             {isSearching ? (
+                                 <SettingsSearchResults hits={searchHits} onSelect={handleSelectSearchHit} />
+@@ -1287,7 +1287,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+                                 <SettingsAnchorProvider store={settingsAnchorStore} section={activeSettingsSection}>
+                                     <SettingsPageContext.Provider value={pageContext}>
+                                         {/* Keyed by the category, so each page comes in with the kit's motion. */}
+-                                        <div key={activeSettingsSection} className="st-page-in">
++                                        <div key={activeSettingsSection} className="st-page-in st-two-col">
+                                             <ActivePage />
+                                         </div>
+                                     </SettingsPageContext.Provider>
+diff --git a/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx b/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx
+index dd69f138..86d030a7 100644
+--- a/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx
++++ b/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx
+@@ -14,6 +14,7 @@ import { OVERLAY_CALM_TRANSITION, OVERLAY_TRANSITION } from '../../shared/overla
+ import { openSettings } from '../../../stores/useSettingsModalStore';
+ import { settingsAnchorSubview } from '../../../utils/settingsAnchorModel';
+ import type { Theme } from '../../../types';
++import { setAndroidPref } from '../../../utils/platform';
+ 
+ // src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx
+ // Asks once, after the release notes are dismissed, how the library should look and which view
+@@ -57,6 +58,7 @@ export const PlaybackEntryViewPrompt: React.FC<{ theme?: Theme | null }> = ({ th
+         const shownPages = usePlaybackEntryViewStore.getState().promptPages;
+         if (shownPages.includes('library-suite')) confirmOnboardingLibrarySuite();
+         if (shownPages.includes('sources')) void submitSourcesOnboarding();
++        setAndroidPref('entry_prompt_done', '1');
+         closeStoredPrompt();
+     }, [closeStoredPrompt]);
+ 
+diff --git a/src/components/modal/settings/kit/kit.css b/src/components/modal/settings/kit/kit.css
+index 5df84c82..98149b17 100644
+--- a/src/components/modal/settings/kit/kit.css
++++ b/src/components/modal/settings/kit/kit.css
+@@ -167,3 +167,56 @@
+         0 0 0 2px var(--st-swatch-gap, var(--st-card)),
+         0 0 0 3.5px var(--st-t1);
+ }
++
++/* Folia Android: two-column option layout */
++.st-two-col {
++    column-count: 2;
++    column-gap: 22px;
++    column-fill: balance;
++}
++.st-two-col > * {
++    break-inside: avoid;
++    -webkit-column-break-inside: avoid;
++    page-break-inside: avoid;
++    margin-top: 20px;
++}
++.st-two-col > *:first-child {
++    margin-top: 20px;
++}
++.st-two-col .st-card {
++    break-inside: avoid;
++}
++@media (max-width: 699px) {
++    .st-two-col {
++        column-count: 1;
++    }
++}
++
++
++/* Folia Android: phone settings — compact chrome & rows on short screens */
++@media (max-height: 520px) {
++    .st-window header > div:first-child {
++        padding-top: 8px !important;
++        padding-bottom: 2px !important;
++    }
++    .st-window header h2 {
++        font-size: 17px !important;
++        line-height: 24px !important;
++    }
++    .st-window .st-row {
++        min-height: 44px !important;
++        padding-top: 6px !important;
++        padding-bottom: 6px !important;
++    }
++    .st-window .st-two-col > * {
++        margin-top: 12px !important;
++    }
++    .st-window .st-two-col > *:first-child {
++        margin-top: 8px !important;
++    }
++}
++@media (max-width: 767px) {
++    .st-two-col {
++        column-gap: 16px;
++    }
++}
+diff --git a/src/components/modal/settings/navigation/settingsNavModel.ts b/src/components/modal/settings/navigation/settingsNavModel.ts
+index f00f7abd..88c1d0e1 100644
+--- a/src/components/modal/settings/navigation/settingsNavModel.ts
++++ b/src/components/modal/settings/navigation/settingsNavModel.ts
+@@ -4,6 +4,8 @@ import { Boxes, Cable, Contrast, Database, FolderOpen, Gauge, Keyboard, LayoutGr
+ // icons and names. A category is cut by what the listener is looking at or doing, so each page holds
+ // one subject; which page an option is on is settingsAnchorModel's and the page files' to say.
+ 
++import { isAndroidApp } from '../../../../utils/platform';
++
+ export type SettingsSectionId =
+     | 'appearance'
+     | 'player'
+@@ -43,6 +45,8 @@ interface SectionSpec {
+     labelKey: string;
+     /** Sections that only exist on the desktop build. */
+     electronOnly?: boolean;
++    /** Sections that make no sense on the Android app (keyboard shortcuts, developer tools). */
++    androidHidden?: boolean;
+ }
+ 
+ interface GroupSpec {
+@@ -78,7 +82,7 @@ export const SETTINGS_NAV_GROUP_SPECS: GroupSpec[] = [
+         labelKey: 'options.settingsGroupApp',
+         sections: [
+             { id: 'general', icon: SlidersHorizontal, labelKey: 'options.settingsPageGeneral' },
+-            { id: 'interaction', icon: Keyboard, labelKey: 'options.settingsPageInteraction' },
++            { id: 'interaction', icon: Keyboard, labelKey: 'options.settingsPageInteraction', androidHidden: true },
+             { id: 'integration', icon: Link2, labelKey: 'options.settingsPageIntegration' },
+             // 所有 AI 功能共用的接口与密钥：主题生成以及之后用到 AI 的地方都读这一份。
+             // 网页版没有用户侧的密钥（部署自己配），所以只在桌面端出现。
+@@ -95,7 +99,7 @@ export const SETTINGS_NAV_GROUP_SPECS: GroupSpec[] = [
+         sections: [
+             // The loader only exists in the desktop main process; on web there is nothing to switch on.
+             { id: 'mods', icon: Boxes, labelKey: 'options.settingsPageMods', electronOnly: true },
+-            { id: 'developer', icon: Terminal, labelKey: 'options.settingsPageDeveloper' },
++            { id: 'developer', icon: Terminal, labelKey: 'options.settingsPageDeveloper', androidHidden: true },
+         ],
+     },
+ ];
+@@ -107,7 +111,7 @@ export const buildSettingsNavGroups = (t: Translate, options: { isElectron: bool
+             id: group.id,
+             label: t(group.labelKey),
+             items: group.sections
+-                .filter(section => !section.electronOnly || options.isElectron)
++                .filter(section => (!section.electronOnly || options.isElectron) && (!section.androidHidden || !isAndroidApp()))
+                 .map(section => ({
+                     id: section.id,
+                     icon: section.icon,
+diff --git a/src/components/modal/settings/pages/GeneralPage.tsx b/src/components/modal/settings/pages/GeneralPage.tsx
+index 0bcd5397..cc697353 100644
+--- a/src/components/modal/settings/pages/GeneralPage.tsx
++++ b/src/components/modal/settings/pages/GeneralPage.tsx
+@@ -11,6 +11,7 @@ import { Button, Group, Reveal, Row, Segmented, Select, Toggle, option, type Set
+ import { FoundUpdateRow } from './FoundUpdateRow';
+ import { ChinaDrivesRow } from './ChinaDrivesRow';
+ import { useSettingsPage } from './settingsPageContext';
++import { isAndroidApp } from '../../../../utils/platform';
+ 
+ // src/components/modal/settings/pages/GeneralPage.tsx
+ // The 通用 page: the interface language, what the app does when it starts and how its window
+@@ -26,7 +27,7 @@ const O = {
+     language: option(LANGUAGE, 'appLanguage', 'options.appLanguage'),
+     autoPlay: option(LAUNCH, 'autoPlayOnLaunch', 'options.autoPlayOnLaunch'),
+     openPlayer: option(LAUNCH, 'openPlayerOnLaunch', 'options.openPlayerOnLaunch', { electronOnly: true }),
+-    titlebarButtons: option(LAUNCH, 'alwaysShowMainWindowTitlebar', 'options.alwaysShowMainWindowTitlebar'),
++    titlebarButtons: option(LAUNCH, 'alwaysShowMainWindowTitlebar', 'options.alwaysShowMainWindowTitlebar', { available: () => !isAndroidApp() }),
+     updateCheck: option(UPDATE, 'enableUpdateCheck', 'options.enableUpdateCheck'),
+     autoUpdate: option(UPDATE, 'enableAutoUpdate', 'options.enableAutoUpdate'),
+     updateChannel: option(UPDATE, 'updateChannel', 'options.updateChannel'),
+@@ -95,9 +96,11 @@ const GeneralPage: React.FC = () => {
+                         <Toggle checked={openPlayerOnLaunch} onChange={onToggleOpenPlayerOnLaunch} />
+                     </Row>
+                 )}
+-                <Row option={O.titlebarButtons} hint={t('options.alwaysShowMainWindowTitlebarDesc')}>
+-                    <Toggle checked={titlebarButtons} onChange={setTitlebarButtons} />
+-                </Row>
++                {!isAndroidApp() && (
++                    <Row option={O.titlebarButtons} hint={t('options.alwaysShowMainWindowTitlebarDesc')}>
++                        <Toggle checked={titlebarButtons} onChange={setTitlebarButtons} />
++                    </Row>
++                )}
+             </Group>
+ 
+             {isElectron && (
+@@ -154,22 +157,6 @@ const GeneralPage: React.FC = () => {
+                 </Group>
+             )}
+ 
+-            <Group def={PONDER}>
+-                <Row option={O.ponderHints} hint={t('options.ponderHintsDesc')}>
+-                    <Segmented
+-                        value={ponder.ponderHintVisibility}
+-                        options={[
+-                            { value: 'always', label: t('options.ponderHintsAlways') },
+-                            { value: 'unseen', label: t('options.ponderHintsUnseen') },
+-                            { value: 'off', label: t('options.ponderHintsOff') },
+-                        ]}
+-                        onChange={ponder.setPonderHintVisibility}
+-                    />
+-                </Row>
+-                <Row option={O.ponderTouchButton} hint={t('options.ponderTouchButtonDesc')}>
+-                    <Toggle checked={ponder.showPonderTouchButton} onChange={ponder.setShowPonderTouchButton} />
+-                </Row>
+-            </Group>
+         </>
+     );
+ };
+diff --git a/src/components/modal/settings/pages/GraphicsPage.tsx b/src/components/modal/settings/pages/GraphicsPage.tsx
+index e98c8a4f..ba3520a0 100644
+--- a/src/components/modal/settings/pages/GraphicsPage.tsx
++++ b/src/components/modal/settings/pages/GraphicsPage.tsx
+@@ -15,6 +15,7 @@ import { NATIVE_BLUR_SUPPORTED } from '../../../../utils/nativeBlurSupport';
+ import { openPerfCheck } from '../../../perfCheck/openPerfCheck';
+ import { Button, Group, Link, Reveal, Row, Segmented, Toggle, option, useSettingsKitTheme, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+ import { GpuPreferenceRow } from './graphics/GpuPreferenceRow';
++import { isAndroidApp } from '../../../../utils/platform';
+ import { useSettingsPage } from './settingsPageContext';
+ 
+ // src/components/modal/settings/pages/GraphicsPage.tsx
+@@ -48,7 +49,7 @@ const O = {
+     lyricRenderScale: option(PERFORMANCE, 'lyricRenderScale', 'options.lyricRenderScale'),
+     lyricAntialias: option(PERFORMANCE, 'lyricAntialias', 'options.lyricAntialias'),
+     backgroundThrottling: option(PERFORMANCE, 'backgroundThrottling', 'options.backgroundThrottling', { electronOnly: true }),
+-    glowFix: option(PERFORMANCE, 'glowBlurQuantize', 'options.glowBlurQuantize'),
++    glowFix: option(PERFORMANCE, 'glowBlurQuantize', 'options.glowBlurQuantize', { available: () => !isAndroidApp() }),
+     gpuPreference: option(PERFORMANCE, 'gpuPreference', 'options.gpuPreference', { electronOnly: true, available: () => IS_WINDOWS_DESKTOP }),
+     followSystem: option(MOTION, 'reduceMotionFollowSystem', 'options.reduceMotionFollowSystem'),
+ };
+@@ -167,17 +168,19 @@ const GraphicsPage: React.FC = () => {
+                         <Toggle checked={backgroundThrottling} onChange={setBackgroundThrottling} />
+                     </Row>
+                 )}
+-                <Row
+-                    option={O.glowFix}
+-                    hint={(
+-                        <>
+-                            {t('options.glowBlurQuantizeDesc')}{' '}
+-                            <Link href={CHROMIUM_FD_EXHAUSTION_DOCS_URL}>{t('options.glowBlurQuantizeDocs')}</Link>
+-                        </>
+-                    )}
+-                >
+-                    <Toggle checked={visualizer.glowFix} onChange={visualizer.setGlowFix} />
+-                </Row>
++                {!isAndroidApp() && (
++                    <Row
++                        option={O.glowFix}
++                        hint={(
++                            <>
++                                {t('options.glowBlurQuantizeDesc')}{' '}
++                                <Link href={CHROMIUM_FD_EXHAUSTION_DOCS_URL}>{t('options.glowBlurQuantizeDocs')}</Link>
++                            </>
++                        )}
++                    >
++                        <Toggle checked={visualizer.glowFix} onChange={visualizer.setGlowFix} />
++                    </Row>
++                )}
+                 {IS_WINDOWS_DESKTOP && <GpuPreferenceRow option={O.gpuPreference} />}
+             </Group>
+ 
+diff --git a/src/components/modal/settings/pages/HelpPage.tsx b/src/components/modal/settings/pages/HelpPage.tsx
+index 63b31a89..0f4941fe 100644
+--- a/src/components/modal/settings/pages/HelpPage.tsx
++++ b/src/components/modal/settings/pages/HelpPage.tsx
+@@ -110,13 +110,6 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+                     line={t('help.releaseNotesDescription')}
+                     onClick={onOpenReleaseNotes}
+                 />
+-                <Tile
+-                    testId="help-page-ponder"
+-                    icon={Lightbulb}
+-                    title={t('help.ponder')}
+-                    line={t('help.ponderDescription')}
+-                    onClick={openPonderNavigation}
+-                />
+             </div>
+ 
+             {/* Each group is the first in a cell of its own, so the two headings stand level; the
+diff --git a/src/components/modal/settings/pages/HomePage.tsx b/src/components/modal/settings/pages/HomePage.tsx
+index 48caf126..f1f7ce05 100644
+--- a/src/components/modal/settings/pages/HomePage.tsx
++++ b/src/components/modal/settings/pages/HomePage.tsx
+@@ -53,9 +53,9 @@ const O = {
+     squareCard: option(GRID, 'gridViewSquareCard', 'options.gridViewSquareCard'),
+     minCardScale: option(GRID, 'gridViewMinCardScale', 'options.gridViewMinCardScale'),
+     minCardOpacity: option(GRID, 'gridViewMinCardOpacity', 'options.gridViewMinCardOpacity'),
+-    scratchpadShowHandle: option(SCRATCHPAD, 'scratchpadShowHandle', 'options.scratchpadShowHandle'),
+-    scratchpadHandlePosition: option(SCRATCHPAD, 'scratchpadHandlePosition', 'options.scratchpadHandlePosition'),
+-    scratchpadHandleStyle: option(SCRATCHPAD, 'scratchpadHandleStyle', 'options.scratchpadHandleStyle'),
++    scratchpadShowHandle: option(SCRATCHPAD, 'scratchpadShowHandle', 'options.scratchpadShowHandle', { available: () => false }),
++    scratchpadHandlePosition: option(SCRATCHPAD, 'scratchpadHandlePosition', 'options.scratchpadHandlePosition', { available: () => false }),
++    scratchpadHandleStyle: option(SCRATCHPAD, 'scratchpadHandleStyle', 'options.scratchpadHandleStyle', { available: () => false }),
+ };
+ 
+ export const OPTIONS: SettingsOptionDef[] = [...Object.values(O), ...BRAVAIS_WALL_OPTIONS];
+@@ -214,35 +214,6 @@ const HomePage: React.FC = () => {
+                 </Group>
+             )}
+ 
+-            <Group def={SCRATCHPAD}>
+-                <Row option={O.scratchpadShowHandle} note={t('options.scratchpadShowHandleDesc')}>
+-                    <Toggle checked={scratchpad.showHandle} onChange={scratchpad.setShowHandle} />
+-                </Row>
+-                {/* The height and the look only mean anything while the tab is drawn. */}
+-                <Reveal when={scratchpad.showHandle}>
+-                    <Row sub option={O.scratchpadHandleStyle} note={t('options.scratchpadHandleStyleDesc')}>
+-                        <PictureChoice
+-                            value={scratchpad.handleStyle}
+-                            options={SCRATCHPAD_HANDLE_STYLES.map(style => ({
+-                                value: style,
+-                                label: t(SCRATCHPAD_HANDLE_STYLE_LABEL_KEYS[style]),
+-                                picture: <ScratchpadHandleStylePicture handleStyle={style} />,
+-                            }))}
+-                            onChange={scratchpad.setHandleStyle}
+-                        />
+-                    </Row>
+-                    <Row sub option={O.scratchpadHandlePosition} note={t('options.scratchpadHandlePositionDesc')}>
+-                        <Slider
+-                            value={scratchpad.handlePosition}
+-                            min={0}
+-                            max={1}
+-                            step={0.01}
+-                            onChange={scratchpad.setHandlePosition}
+-                            format={percent}
+-                        />
+-                    </Row>
+-                </Reveal>
+-            </Group>
+         </>
+     );
+ };
+diff --git a/src/components/modal/settings/pages/PlayerPage.tsx b/src/components/modal/settings/pages/PlayerPage.tsx
+index 629600b0..94639dff 100644
+--- a/src/components/modal/settings/pages/PlayerPage.tsx
++++ b/src/components/modal/settings/pages/PlayerPage.tsx
+@@ -21,6 +21,7 @@ import { Button, FoldedGroup, Group, PictureChoice, Reveal, Row, Segmented, Slid
+ import { EntryViewPicture } from './pictures';
+ import PlayerControlLayoutEditor from './player/PlayerControlLayoutEditor';
+ import { useSettingsPage } from './settingsPageContext';
++import { isAndroidApp } from '../../../../utils/platform';
+ 
+ // src/components/modal/settings/pages/PlayerPage.tsx
+ // The 播放页 page: what the playing screen looks like. Which view play opens and the look of the
+@@ -46,8 +47,8 @@ const O = {
+     tintIntensity: option(VIEW, 'latticePosterTintIntensity', 'options.latticePosterTintIntensity'),
+     badgeCurrentOnly: option(VIEW, 'latticeBadgeCurrentOnly', 'options.latticeBadgeCurrentOnly'),
+     autoHide: option(BAR, 'autoHidePlayerChrome', 'options.autoHidePlayerChrome'),
+-    autoHideCursor: option(BAR, 'autoHideCursorWithPlayerChrome', 'options.autoHideCursorWithPlayerChrome'),
+-    idleCursorHide: option(BAR, 'hideCursorWhenIdle', 'options.hideCursorWhenIdle'),
++    autoHideCursor: option(BAR, 'autoHideCursorWithPlayerChrome', 'options.autoHideCursorWithPlayerChrome', { available: () => !isAndroidApp() }),
++    idleCursorHide: option(BAR, 'hideCursorWhenIdle', 'options.hideCursorWhenIdle', { available: () => !isAndroidApp() }),
+     barOffset: option(BAR, 'playerBottomBarOffset', 'options.playerBottomBarOffset'),
+     barReposition: option(BAR, 'playerBottomBarReposition', 'options.playerBottomBarReposition'),
+     controlSlots: option(BAR, 'playerControlSlots', 'options.playerControlSlots'),
+@@ -56,7 +57,7 @@ const O = {
+     cardTimeout: option(CARD, 'stageTrackPillTimeout', 'options.stageTrackPillTimeout'),
+     cardPosition: option(CARD, 'stageTrackPillReposition', 'options.stageTrackPillReposition'),
+     cardOnHome: option(CARD, 'stageTrackPillOnHome', 'options.stageTrackPillOnHome', { available: () => !isWallLibrarySuite(getActiveLibrarySuiteId()) }),
+-    cardInObs: option(CARD, 'stageTrackPillInObs', 'options.stageTrackPillInObs'),
++    cardInObs: option(CARD, 'stageTrackPillInObs', 'options.stageTrackPillInObs', { available: () => !isAndroidApp() }),
+     cardCloseButton: option(CARD, 'showOpenPanelCloseButton', 'options.showOpenPanelCloseButton'),
+     videoEnabled: option(VIDEO, 'videoLayerEnabled', 'options.videoLayerEnabled'),
+     videoFile: option(VIDEO, 'videoLayerLocalFile', 'options.videoLayerLocalFile'),
+@@ -267,14 +268,18 @@ const PlayerPage: React.FC = () => {
+                 <Row option={O.autoHide} note={t('options.autoHidePlayerChromeDesc')}>
+                     <Toggle checked={chrome.autoHide} onChange={chrome.setAutoHide} />
+                 </Row>
+-                <Reveal when={chrome.autoHide}>
+-                    <Row sub option={O.autoHideCursor} note={t('options.autoHideCursorWithPlayerChromeDesc')}>
+-                        <Toggle checked={chrome.autoHideCursor} onChange={chrome.setAutoHideCursor} />
+-                    </Row>
+-                </Reveal>
+-                <Row option={O.idleCursorHide} note={t('options.hideCursorWhenIdleDesc')}>
+-                    <Toggle checked={chrome.hideCursorWhenIdle} onChange={chrome.setHideCursorWhenIdle} />
+-                </Row>
++                {!isAndroidApp() && (
++                    <>
++                        <Reveal when={chrome.autoHide}>
++                            <Row sub option={O.autoHideCursor} note={t('options.autoHideCursorWithPlayerChromeDesc')}>
++                                <Toggle checked={chrome.autoHideCursor} onChange={chrome.setAutoHideCursor} />
++                            </Row>
++                        </Reveal>
++                        <Row option={O.idleCursorHide} note={t('options.hideCursorWhenIdleDesc')}>
++                            <Toggle checked={chrome.hideCursorWhenIdle} onChange={chrome.setHideCursorWhenIdle} />
++                        </Row>
++                    </>
++                )}
+                 <Row option={O.chorusMarker} note={t('options.progressBarChorusMarkerDesc')}>
+                     <Toggle checked={chrome.chorusMarker} onChange={chrome.setChorusMarker} />
+                 </Row>
+@@ -340,11 +345,13 @@ const PlayerPage: React.FC = () => {
+                         </Row>
+                     </Reveal>
+                 )}
+-                <Reveal when={card.mode !== 'never'}>
+-                    <Row option={O.cardInObs} note={t('options.stageTrackPillInObsDesc')}>
+-                        <Toggle checked={card.inObs} onChange={card.setInObs} />
+-                    </Row>
+-                </Reveal>
++                {!isAndroidApp() && (
++                    <Reveal when={card.mode !== 'never'}>
++                        <Row option={O.cardInObs} note={t('options.stageTrackPillInObsDesc')}>
++                            <Toggle checked={card.inObs} onChange={card.setInObs} />
++                        </Row>
++                    </Reveal>
++                )}
+                 <Row option={O.cardCloseButton} hint={t('options.showOpenPanelCloseButtonDesc')}>
+                     <Toggle checked={chrome.cardCloseButton} onChange={chrome.setCardCloseButton} />
+                 </Row>
+diff --git a/src/components/panelTab/shell/PanelShell.tsx b/src/components/panelTab/shell/PanelShell.tsx
+index 229961af..6a3c1031 100644
+--- a/src/components/panelTab/shell/PanelShell.tsx
++++ b/src/components/panelTab/shell/PanelShell.tsx
+@@ -18,11 +18,11 @@ import { useBottomDockStore, useIsDockCompactWithCapsule } from '../../../stores
+ // surface is in the way of a mod's player layout (usePlayerOverlayObstacle) and says so as it moves.
+ 
+ /** The handle's height and the gap above it: how far the surface's bottom edge is above the handle's. */
+-const HANDLE_ROOM_PX = 60;
++const HANDLE_ROOM_PX = 46;
+ /** Under the surface when no handle is drawn below it. */
+ const BARE_GAP_PX = 8;
+ /** What stays free between the surface and the top of the window. */
+-const TOP_MARGIN_PX = 56;
++const TOP_MARGIN_PX = 12;
+ const PADDING_PX = 12;
+ const DOCK_HEIGHT_PX = 36;
+ const DOCK_GAP_PX = 12;
+@@ -101,7 +101,7 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
+             exit={{ ...away, transition: kitTransition('move', reduced) }}
+             data-testid="unified-panel-surface"
+             data-still={isStill || undefined}
+-            className="st-window pointer-events-auto @container hide-scrollbar flex w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overflow-x-hidden rounded-[20px] bg-[var(--pn-glass)] text-[color:var(--st-t1)] shadow-[var(--pn-shadow)] backdrop-blur-[40px] backdrop-saturate-[1.3] [&[data-still]_*]:transition-none"
++            className="st-window pointer-events-auto @container hide-scrollbar flex w-[min(600px,calc(100vw-2rem))] flex-col overflow-y-auto overflow-x-hidden rounded-[20px] bg-[var(--pn-glass)] text-[color:var(--st-t1)] shadow-[var(--pn-shadow)] backdrop-blur-[40px] backdrop-saturate-[1.3] [&[data-still]_*]:transition-none"
+             style={{
+                 ...panelTokens(isDaylight, theme, reduced),
+                 '--pn-under': `${underPx}px`,
+diff --git a/src/components/wall/WallToolsQueueIslandHeader.tsx b/src/components/wall/WallToolsQueueIslandHeader.tsx
+index 977899cb..ac8ee794 100644
+--- a/src/components/wall/WallToolsQueueIslandHeader.tsx
++++ b/src/components/wall/WallToolsQueueIslandHeader.tsx
+@@ -217,22 +217,6 @@ export function WallToolsQueueIslandHeader({ host, count, readOnly, canSave, ann
+                         <span className="sr-only">{t('wallTools.queueStageReadOnly')}</span>
+                     </span>
+                 )}
+-                {!naming && count > 0 && (
+-                    <button
+-                        type="button"
+-                        className="lattice-tools-island-header-action"
+-                        data-queue-island-action="scratchpad"
+-                        aria-label={t('scratchpad.openQueueCanvas')}
+-                        title={t('scratchpad.openQueueCanvas')}
+-                        onClick={() => {
+-                            stopClearPending();
+-                            openScratchpadQueueCanvas();
+-                            onOpenScratchpad();
+-                        }}
+-                    >
+-                        <NotebookPen aria-hidden="true" />
+-                    </button>
+-                )}
+                 {!naming && count > 0 && (
+                     <button
+                         ref={searchButtonRef}
+diff --git a/src/hooks/useMediaSessionBridge.ts b/src/hooks/useMediaSessionBridge.ts
+index c021e7a4..828d70e5 100644
+--- a/src/hooks/useMediaSessionBridge.ts
++++ b/src/hooks/useMediaSessionBridge.ts
+@@ -145,6 +145,19 @@ export const useMediaSessionBridge = ({
+         let disposableArtworkUrl: string | null = null;
+         const publish = () => {
+             if (disposed || !isMediaSessionSourceReady(audio, expectedSource, document.baseURI)) {
++                // Folia Android: tell the in-app diagnostics why the media session was not published.
++                if (!disposed && typeof window !== 'undefined' && (window as unknown as { FoliaAndroid?: unknown }).FoliaAndroid) {
++                    try {
++                        const a = audio as HTMLAudioElement;
++                        console.warn('[MediaSession] skip publish ' + JSON.stringify({
++                            readyState: a.readyState,
++                            duration: String(a.duration),
++                            currentSrc: String(a.currentSrc || '').slice(0, 140),
++                            expectedSource: String(expectedSource || '').slice(0, 140),
++                            hasSong: Boolean(currentSong),
++                        }));
++                    } catch (e) { /* ignore */ }
++                }
+                 return;
+             }
+ 
+diff --git a/src/hooks/useStartupExperienceGate.ts b/src/hooks/useStartupExperienceGate.ts
+index 32013248..85bb52b5 100644
+--- a/src/hooks/useStartupExperienceGate.ts
++++ b/src/hooks/useStartupExperienceGate.ts
+@@ -8,6 +8,7 @@ import { useSettingsModalStore } from '../stores/useSettingsModalStore';
+ import { loadLocalFolderAccessCheck, openLocalFolderAccessPrompt, useLocalFolderAccessStore } from '../components/local-folder-access/localFolderAccessCheck';
+ import { loadQishuiRetiredNotice, openQishuiRetiredPrompt, useQishuiRetiredStore } from '../components/qishui-retired/qishuiRetiredNotice';
+ import { loadExternalSourcesNotice, openExternalSourcesPrompt, useExternalSourcesNoticeStore } from '../components/external-sources/externalSourcesNotice';
++import { androidPref, isAndroidApp, setAndroidPref } from '../utils/platform';
+ 
+ // src/hooks/useStartupExperienceGate.ts
+ 
+@@ -97,7 +98,6 @@ export const resolveStartupExperienceStep = ({
+     if ((releaseDue && !hasChosenPlaybackEntryView) || needsLibrarySuitePrompt || needsSourcesPrompt) {
+         return 'playback-entry-view';
+     }
+-    if (releaseDue && !hasSeenPonder) return 'ponder';
+     if (needsLocalFolderAccessPrompt) return 'local-folder-access';
+     // The two notices wait for the folder check, which may still owe a page.
+     if (isLocalFolderAccessPending) return null;
+@@ -122,8 +122,12 @@ export const useStartupExperienceGate = () => {
+     const lastSeenPonderVersion = useSettingsModalStore(state => state.lastSeenGuideVersion);
+     const isPonderOnboardingOpen = useSettingsModalStore(state => state.isUserGuideModalOpen);
+     const setIsPonderOnboardingOpen = useSettingsModalStore(state => state.setIsUserGuideModalOpen);
+-    const hasChosenPlaybackEntryView = usePlaybackEntryViewStore(state => state.hasChosenPlaybackEntryView);
+-    const hasSeenLibrarySuitePrompt = usePlaybackEntryViewStore(state => state.hasSeenLibrarySuitePrompt);
++    // Folia Android: both startup dialogs are first-open-only, recorded in the app's SharedPreferences so a reset
++    // of WebView storage (or a new origin) cannot bring them back.
++    const androidReleaseNotesSeen = isAndroidApp() && androidPref('release_notes_seen') === '1';
++    const androidEntryPromptDone = isAndroidApp() && androidPref('entry_prompt_done') === '1';
++    const hasChosenPlaybackEntryView = usePlaybackEntryViewStore(state => state.hasChosenPlaybackEntryView) || androidEntryPromptDone;
++    const hasSeenLibrarySuitePrompt = usePlaybackEntryViewStore(state => state.hasSeenLibrarySuitePrompt) || androidEntryPromptDone;
+     const needsLibrarySuitePrompt = hasOnboardingLibrarySuiteChoice() && !hasSeenLibrarySuitePrompt;
+     const isPlaybackEntryViewPromptOpen = usePlaybackEntryViewStore(state => state.isPlaybackEntryViewPromptOpen);
+     const sourcesOnboardingStatus = useSourcesOnboardingStore(state => state.status);
+@@ -144,7 +148,7 @@ export const useStartupExperienceGate = () => {
+         isCurrentRelease: Boolean(appVersion && USER_GUIDE_AUTO_OPEN_VERSION === appVersion),
+         hasSeenPonder: lastSeenPonderVersion !== null,
+         hasFinishedThisRelease: Boolean(appVersion && lastSeenPonderVersion === appVersion),
+-        hasSeenReleaseNotes: Boolean(appVersion && lastSeenReleaseNotesVersion === appVersion),
++        hasSeenReleaseNotes: androidReleaseNotesSeen || Boolean(appVersion && lastSeenReleaseNotesVersion === appVersion),
+         isReleaseNotesOpen,
+         hasChosenPlaybackEntryView,
+         needsLibrarySuitePrompt,
+@@ -174,6 +178,7 @@ export const useStartupExperienceGate = () => {
+ 
+     useEffect(() => {
+         if (nextStep === 'release-notes') {
++            setAndroidPref('release_notes_seen', '1');
+             setIsReleaseNotesOpen(true);
+         } else if (nextStep === 'playback-entry-view') {
+             // The prompt's pages are fixed when it opens: it waits for the main process's word on the sources page.
+@@ -182,8 +187,6 @@ export const useStartupExperienceGate = () => {
+                 withSources: sourcesOnboardingStatus === 'owed',
+                 withLibrarySuite: hasOnboardingLibrarySuiteChoice(),
+             });
+-        } else if (nextStep === 'ponder') {
+-            setIsPonderOnboardingOpen(true);
+         } else if (nextStep === 'local-folder-access') {
+             openLocalFolderAccessPrompt();
+         } else if (nextStep === 'qishui-retired') {
+@@ -194,6 +197,7 @@ export const useStartupExperienceGate = () => {
+     }, [nextStep, sourcesOnboardingStatus, setIsPonderOnboardingOpen]);
+ 
+     const closeReleaseNotes = useCallback(() => {
++        setAndroidPref('release_notes_seen', '1');
+         if (appVersion) {
+             localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
+             setLastSeenReleaseNotesVersion(appVersion);
+diff --git a/src/index.css b/src/index.css
+index 45c14daa..e400b65a 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -462,3 +462,71 @@ html[data-click-through='active'] body .click-through-interactive * {
+     animation: none;
+     opacity: 0.9;
+ }
++
++
++/* Folia Android (APK): touch UI polish. html.folia-android is set by assets/native/shim.js
++   before the app boots, so none of this reaches the desktop app or a normal browser. */
++html.folia-android,
++html.folia-android body {
++    overscroll-behavior: none;
++    -webkit-tap-highlight-color: transparent;
++    -webkit-text-size-adjust: 100%;
++    text-size-adjust: 100%;
++    touch-action: manipulation;
++}
++html.folia-android body {
++    -webkit-user-select: none;
++    user-select: none;
++    -webkit-touch-callout: none;
++}
++html.folia-android input,
++html.folia-android textarea,
++html.folia-android select,
++html.folia-android [contenteditable='true'],
++html.folia-android pre,
++html.folia-android code,
++html.folia-android .select-text {
++    -webkit-user-select: text;
++    user-select: text;
++    -webkit-touch-callout: default;
++}
++html.folia-android img,
++html.folia-android a {
++    -webkit-touch-callout: none;
++}
++/* thin, unobtrusive scrollbars on a touch screen */
++html.folia-android ::-webkit-scrollbar {
++    width: 4px;
++    height: 4px;
++}
++html.folia-android ::-webkit-scrollbar-track {
++    background: transparent;
++}
++html.folia-android ::-webkit-scrollbar-thumb {
++    background: rgba(255, 255, 255, 0.18);
++    border-radius: 2px;
++}
++html.folia-android button,
++html.folia-android [role='button'] {
++    touch-action: manipulation;
++}
++
++/* short landscape phone screens (~368px tall): keep oversized display headings from eating the page */
++@media (max-height: 420px) {
++    html.folia-android .text-6xl {
++        font-size: 2.25rem !important;
++        line-height: 1.1 !important;
++    }
++    html.folia-android .text-5xl {
++        font-size: 2rem !important;
++        line-height: 1.1 !important;
++    }
++    html.folia-android .text-4xl {
++        font-size: 1.65rem !important;
++        line-height: 1.15 !important;
++    }
++    html.folia-android .text-3xl {
++        font-size: 1.4rem !important;
++        line-height: 1.2 !important;
++    }
++}
+diff --git a/src/library/core/home/foliaHomeModel.ts b/src/library/core/home/foliaHomeModel.ts
+index 00aa38d7..d7a33d07 100644
+--- a/src/library/core/home/foliaHomeModel.ts
++++ b/src/library/core/home/foliaHomeModel.ts
+@@ -41,7 +41,7 @@ export const buildFoliaHomeGroups = (
+ };
+ 
+ /** Folia 页右上角的动作。 */
+-export type FoliaHomeActionId = 'folia-new-playlist' | 'folia-reorder-playlists' | 'folia-import-playlist' | 'folia-open-scratchpad';
++export type FoliaHomeActionId = 'folia-new-playlist' | 'folia-reorder-playlists' | 'folia-import-playlist';
+ 
+ /**
+  * Folia 页的动作：新建歌单、调整歌单顺序（除「我喜欢的音乐」外至少两张才有意义）、导入 M3U、打开速记簿。
+@@ -59,5 +59,4 @@ export const resolveFoliaHomeActions = (
+         pending: state.importingPlaylist,
+         disabled: state.importingPlaylist,
+     },
+-    { id: 'folia-open-scratchpad', labelKey: 'scratchpad.open', pending: false, disabled: false },
+ ];
+diff --git a/src/library/suites/bravais/bravaisConstants.ts b/src/library/suites/bravais/bravaisConstants.ts
+index ba404685..9c10d086 100644
+--- a/src/library/suites/bravais/bravaisConstants.ts
++++ b/src/library/suites/bravais/bravaisConstants.ts
+@@ -10,7 +10,7 @@ export const BRAVAIS_METRICS: WallMetrics = { cellSize: 128, gap: 8 };
+ /** 完整信息条（集合页）的开口。 */
+ export const BRAVAIS_SEAM_FULL_WIDTH = 300;
+ /** 首页窄缝（只放页签与入口）的开口。 */
+-export const BRAVAIS_SEAM_HOME_WIDTH = 120;
++export const BRAVAIS_SEAM_HOME_WIDTH = 92;
+ /**
+  * 首页的宽信息条（2026-12-13 用户选定「书背版」）：视口够宽时首页窄缝换成两栏——左边一条书背（书库、折叠、竖排页签、
+  * 账户头像与 app 工具），右边一页目录（页名、二级切换、直达、本页工具）。视口窄于阈值时退回 120px 的窄缝。
+@@ -18,7 +18,7 @@ export const BRAVAIS_SEAM_HOME_WIDTH = 120;
+ export const BRAVAIS_SEAM_HOME_WIDE_WIDTH = 272;
+ export const BRAVAIS_SEAM_HOME_WIDE_MIN_VIEWPORT_PX = 1100;
+ /** 书脊。 */
+-export const BRAVAIS_SEAM_SPINE_WIDTH = 64;
++export const BRAVAIS_SEAM_SPINE_WIDTH = 44;
+ /**
+  * 信息条横向（设置「信息条横向」）：缝从块的横向缝隙（块行边界）裂开，墙上下分开。这三个是横条的开口高度，依次对应
+  * 完整信息条（与首页的搜索框）、首页窄缝、书脊（首页与集合层同一个高度）。
+diff --git a/src/library/suites/bravais/bravaisHome.css b/src/library/suites/bravais/bravaisHome.css
+index 6561031b..c67a72b4 100644
+--- a/src/library/suites/bravais/bravaisHome.css
++++ b/src/library/suites/bravais/bravaisHome.css
+@@ -781,3 +781,30 @@
+ .bravais-seam-section:disabled { opacity: 0.35; cursor: default; pointer-events: auto; }
+ .bravais-seam-home button.bravais-seam-section:disabled:hover,
+ .bravais-seam-home-row button.bravais-seam-section:disabled:hover { color: inherit; background: none; }
++
++/* Folia Android: compact home spine (narrower book spine, smaller icons) */
++.bravais-seam-home { --bravais-home-pad-x: 6px; padding-top: 10px; }
++.bravais-seam-home.is-compact { --bravais-home-pad-x: 4px; padding-top: 8px; gap: 8px; }
++.bravais-seam .bravais-seam-home { --bravais-home-gap: 10px; }
++.bravais-seam .bravais-seam-home.is-compact { --bravais-home-gap: 6px; }
++.bravais-seam-home-body { gap: 8px; }
++.bravais-seam-home .bravais-seam-home-tab { padding: 6px 2px; font-size: 12px; }
++.bravais-seam-home.is-compact .bravais-seam-tabs .bravais-seam-home-tab { padding: 5px 1px; font-size: 11px; letter-spacing: 0; }
++.bravais-seam-home .bravais-seam-section { padding: 5px 3px; gap: 3px; }
++.bravais-seam-home.is-compact .bravais-seam-section { padding: 4px 3px; }
++.bravais-seam-home .bravais-seam-section svg { width: 14px; height: 14px; }
++.bravais-seam-home .bravais-seam-section .is-label { font-size: 10px; letter-spacing: 0.04em; }
++.bravais-seam-tools { grid-template-columns: repeat(2, 32px); gap: 5px; }
++.bravais-seam-home.is-compact .bravais-seam-tools { grid-template-columns: 28px; gap: 4px; }
++.bravais-seam-tools .bravais-seam-icon { width: 32px; height: 32px; border-radius: 10px; }
++.bravais-seam-home.is-compact .bravais-seam-tools .bravais-seam-icon { width: 28px; height: 28px; border-radius: 9px; }
++.bravais-seam-tools .bravais-seam-icon svg { width: 15px; height: 15px; }
++.bravais-seam-home.is-compact .bravais-seam-tools .bravais-seam-icon.is-wide { width: 28px; }
++.bravais-seam .bravais-account-entry { padding: 4px 2px 3px; gap: 3px; }
++.bravais-account-avatar { width: 26px; height: 26px; }
++.bravais-account-avatar.is-connect svg { width: 13px; height: 13px; }
++.bravais-account-spine .bravais-account-avatar { width: 24px; height: 24px; }
++.bravais-account-entry .is-name { font-size: 10px; }
++.bravais-seam-home .bravais-seam-manage { padding: 5px 2px; gap: 2px; font-size: 10px; }
++.bravais-seam .bravais-seam-manage button { padding: 3px 2px; font-size: 10px; }
++.bravais-seam-tools .bravais-seam-icon .is-badge { top: 4px; right: 4px; width: 5px; height: 5px; }
+diff --git a/src/library/suites/bravais/bravaisSeamQuickCells.ts b/src/library/suites/bravais/bravaisSeamQuickCells.ts
+index bc241eb6..b3030437 100644
+--- a/src/library/suites/bravais/bravaisSeamQuickCells.ts
++++ b/src/library/suites/bravais/bravaisSeamQuickCells.ts
+@@ -66,7 +66,6 @@ export const quickSlotsForWidth = (width: number, cell: number, gap: number): nu
+  */
+ const QUICK_ORDER: Readonly<Record<string, number>> = {
+     'add-to-playlist': 0,
+-    'collect-scratchpad': 1,
+     // 平台歌单 / 专辑页的「存成 Folia 歌单」跟在速记簿后面；转存来的歌单的「从原歌单更新」同一个位置（两者不会同时出现）。
+     'save-to-folia': 1.5,
+     'refresh-from-origin': 1.5,
+@@ -87,7 +86,6 @@ const QUICK_ORDER: Readonly<Record<string, number>> = {
+     'home-folia-new-playlist': 1,
+     'home-folia-reorder-playlists': 2,
+     'home-folia-import-playlist': 3,
+-    'home-folia-open-scratchpad': 4,
+ };
+ 
+ /** 一项在动作格里的优先级（不在表里的返回 undefined：只在「⋯」里）。 */
+diff --git a/src/library/suites/bravais/entry.ts b/src/library/suites/bravais/entry.ts
+index 854eb396..e8ebbaf5 100644
+--- a/src/library/suites/bravais/entry.ts
++++ b/src/library/suites/bravais/entry.ts
+@@ -66,8 +66,6 @@ const COLLECTION_ACTIONS: readonly LibraryActionId[] = [
+     'enqueue-scope',
+     // 歌曲磁贴与聚焦卡右上角悬浮的「加入速记簿」「收藏到歌单」（应用的歌单选择器，含「我喜欢」）；缝「⋯ 更多」的
+     // 「全部加入速记簿」（命令面板的 collect-filtered）。
+-    'collect',
+-    'collect-scope',
+     'save-to-playlist',
+     'filter',
+     'sort',
+diff --git a/src/library/suites/grid/entry.ts b/src/library/suites/grid/entry.ts
+index 6fa032a8..5ce7478c 100644
+--- a/src/library/suites/grid/entry.ts
++++ b/src/library/suites/grid/entry.ts
+@@ -71,8 +71,6 @@ const grid: LibrarySuiteManifest = {
+                 'shuffle-scope',
+                 'enqueue-scope',
+                 // 速记簿：卡片封面右上角悬浮的「加入速记簿」、曲目侧栏行上的一颗、信息面板的「全部加入速记簿」。
+-                'collect',
+-                'collect-scope',
+                 // 卡片封面右上角悬浮的「收藏到歌单」（应用的歌单选择器，含「我喜欢」）。
+                 'save-to-playlist',
+                 'filter',
+diff --git a/src/utils/platform.ts b/src/utils/platform.ts
+index 24882280..4b07abc4 100644
+--- a/src/utils/platform.ts
++++ b/src/utils/platform.ts
+@@ -35,3 +35,33 @@ export const isSecondaryModifierPressed = (event: ModifierEvent): boolean => (
+ 
+ /** Label for the primary modifier, for shortcut hints shown in the UI. */
+ export const PRIMARY_MODIFIER_LABEL = isMacPlatform ? 'Cmd' : 'Ctrl';
++
++
++/**
++ * Whether this page runs inside the Folia Android app: the app's WebView container injects
++ * `window.FoliaAndroid`. Phones are touch-only and have no desktop process, so settings rows that
++ * need a keyboard, a mouse cursor, OBS or the desktop main process are hidden there.
++ */
++export const isAndroidApp = (): boolean => (
++    typeof window !== 'undefined' && Boolean((window as unknown as { FoliaAndroid?: unknown }).FoliaAndroid)
++);
++
++
++type AndroidBridge = {
++    getPref?: (key: string) => string;
++    setPref?: (key: string, value: string) => void;
++};
++
++const androidBridge = (): AndroidBridge | undefined => (
++    typeof window === 'undefined' ? undefined : (window as unknown as { FoliaAndroid?: AndroidBridge }).FoliaAndroid
++);
++
++/** Reads a flag kept in the Android app's own SharedPreferences (not WebView storage). Empty when absent. */
++export const androidPref = (key: string): string => {
++    try { return androidBridge()?.getPref?.(key) ?? ''; } catch { return ''; }
++};
++
++/** Writes a flag into the Android app's own SharedPreferences. */
++export const setAndroidPref = (key: string, value: string): void => {
++    try { androidBridge()?.setPref?.(key, value); } catch { /* ignore */ }
++};

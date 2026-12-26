@@ -1,0 +1,33 @@
+Folia-mobile
+Copyright (C) 2026 wanqiu-lhr (https://github.com/wanqiu-lhr)
+
+This project is an unofficial Android port of Folia and is licensed under the
+GNU Affero General Public License v3.0 (see LICENSE).
+
+Upstream projects
+-----------------
+Folia
+  https://github.com/chthollyphile/folia-major
+  Version 0.8.4, main @ a5e21ea224109b714782c855e3498c132630b546 (2026-12-24)
+  License: GNU AGPL-3.0
+  Copyright (C) the Folia contributors.
+
+NetEase Cloud Music web source module (folium-netease)
+  https://github.com/irtrdr/folium-netease
+  Version 1.0.0
+  License: GNU AGPL-3.0
+  Copyright (C) the folium-netease contributors.
+
+Modifications
+-------------
+Folia's web build is modified; the complete diff (28 files) is in
+patches/folia-0.8.4-android.patch and summarised in docs/CHANGES.md.
+folium-netease is modified by 3 lines (same-origin API self-check exception),
+see patches/folium-netease-1.0.0-selfcheck.patch.
+The Android container (android/, nodeapp/, scripts/) is original work of this
+project and is released under the same license (AGPL-3.0).
+
+Corresponding source
+--------------------
+This repository is the complete corresponding source. See docs/BUILD.md for how
+to rebuild the APK from the upstream sources with patches/ and scripts/.

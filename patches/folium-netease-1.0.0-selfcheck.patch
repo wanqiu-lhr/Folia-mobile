@@ -1,0 +1,12 @@
+--- a/netease/core/neteaseSelfCheck.ts
++++ b/netease/core/neteaseSelfCheck.ts
+@@ -24,6 +24,9 @@
+     try {
+         const api = new URL(remoteBase, window.location.href);
+         if (!isLoopbackHost(api.hostname)) return false;
++        // Folia Android: a same-origin API (relative apiBase such as "/qq" or "/netease") is served by this page's
++        // own loopback server, which reverse-proxies to the on-device backend. That is not a misplaced API.
++        if (api.origin === window.location.origin) return false;
+         const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+         return !isLoopbackHost(window.location.hostname) || MOBILE_UA.test(userAgent);
+     } catch {

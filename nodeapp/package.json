@@ -1,0 +1,13 @@
+{
+  "name": "folia-nodeapp",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local music source backends for Folia Android (KuGou, QQ, NetEase)",
+  "main": "main.js",
+  "dependencies": {
+    "@neteasecloudmusicapienhanced/api": "4.41.1",
+    "@yakult-green-tea/qq-music-api": "3.3.9",
+    "kugoumusicapi": "1.6.0",
+    "express": "^5.2.1"
+  }
+}
