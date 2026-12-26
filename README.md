@@ -41,6 +41,7 @@ Folia 是一个以桌面端（Electron）和网页版为主的动态歌词播放
   - 触控优先的设置与组件：Android 始终使用紧凑顶栏（菜单 / 搜索 / 关闭大按钮）让内容占满整屏宽；选项卡片 16px 圆角与细阴影、行高 48px、页签 42px、分段控件 / 按钮 / 下拉框 36–38px、滑块 22px 大圆点与 4px 轨道、开关与信息按钮扩大点击热区；设置页从 600px 宽起双列排布；帮助页不再显示键盘快捷键表；
   - **歌词后方视频层（视频库）**：可一次添加多个本地视频，保存在应用私有数据（IndexedDB）中，重启应用自动恢复、无需重新上传；设置里可切换当前视频、删除单个视频，并可开关「随机切换」（开启后每播完一首歌随机换一个已保存视频，新旧视频 650ms 淡入淡出）；也可继续使用视频 URL。视频保存在应用私有数据中，卸载应用或清除应用数据会一并删除；
   - **手机专属开关（设置 → 播放控制 →「手机（Android）」）**：**睡眠定时器**（5–240 分钟，实时倒计时，到点自动暂停播放）、**播放速度**（0.5×–2×，切歌后保持、音调不变）、**拔出耳机时自动暂停**（拔出有线耳机或断开蓝牙音频时自动暂停，默认开）、**摇一摇切歌**（晃动手机切到下一首，默认关）、**显示时间与电量**（屏幕右下角小胶囊，默认关，沉浸全屏时也可看时间）；
+  - **帮助页（按 Folia-mobile 重写）**：使用指南（在线音源、登录与本地数据、本地音乐、视频层、手机专属功能、诊断）、项目与反馈（GitHub Issues / Releases / 上游 Folia / AGPL-3.0）、版本与设备信息（含复制）；「检查更新」会对比 GitHub 最新 Release，发现新版本可直接前往下载；不再显示上游 Folia 的 Discord / QQ 群与「遇到问题？」帮助弹窗；
   - 诊断功能放在「设置」页标题栏的「诊断」按钮里：一键采集中英文诊断报告（Node 状态、后端日志、代理日志、接口实时探测、媒体会话状态与「测试胶囊」按钮），方便反馈问题；
   - 移除「思索」教程与「速记簿」入口；首次启动的「版本更新」和「点击播放后进入哪个视图」两个引导弹窗通过原生 SharedPreferences 记住，**只在第一次打开时出现**；
   - 固定本地端口 `37821`（被占用时顺延），保证 localStorage / IndexedDB 的 origin 固定：**登录状态、设置、本地曲库在重启后都会保留**，不会每次打开都要求重新登录。
@@ -48,7 +49,7 @@ Folia 是一个以桌面端（Electron）和网页版为主的动态歌词播放
 
 ### 下载与安装
 
-- 安装包发布在本仓库的 **[Releases](../../releases)** 页面：`Folia-Android-0.8.4.apk`（当前 `0.8.4-android.24`）
+- 安装包发布在本仓库的 **[Releases](../../releases)** 页面：`Folia-Android-0.8.4.apk`（当前 `0.8.4-android.25`）
   - 约 160 MB（其中内置 Node 22 运行时 `libnode.so` 约 113 MB）
   - 仅支持 `arm64-v8a`（64 位 ARM），Android 8.0+（minSdk 26，targetSdk 34）
   - 使用发布者自己的签名证书签名（v2 方案）。若此前装过其他签名的同包名版本，需要先卸载。
@@ -118,7 +119,7 @@ scripts/build-apk.sh       # 3) 下载 Node 22 运行时（libnode.so + 头文�
   - Folia — <https://github.com/chthollyphile/folia-major>（`0.8.4`，AGPL-3.0，main @ `a5e21ea224109b714782c855e3498c132630b546`，2026-12-24）
   - folium-netease — <https://github.com/irtrdr/folium-netease>（`1.0.0`，AGPL-3.0）
 - **对应源码**：本仓库即完整对应源码——安卓容器全部源码、内置后端入口与歌词中转、对 Folia 与 folium-netease 的**可重放补丁**（`patches/`）、以及把上游还原并构建出 APK 的脚本（`scripts/`）。任何人都可以用这些脚本从公开上游重新生成与本仓库 Releases 中相同的二进制。
-- **修改声明**：Folia 网页端共有 54 个文件被修改（约 +1606 / −254 行），内容包括移除「思索」与「速记簿」、设置页手机适配与两列布局、播放面板加宽、书脊收窄、首启标记原生持久化、QQ/网易云同源 API 自检放行、触屏样式与视口设置等，详见 [`docs/CHANGES.md`](docs/CHANGES.md) 与 [`patches/`](patches)。所有修改均未移除原版权声明，且同样以 AGPL-3.0 授权。
+- **修改声明**：Folia 网页端共有 54 个文件被修改（约 +1968 / −263 行），内容包括移除「思索」与「速记簿」、设置页手机适配与两列布局、播放面板加宽、书脊收窄、首启标记原生持久化、QQ/网易云同源 API 自检放行、触屏样式与视口设置等，详见 [`docs/CHANGES.md`](docs/CHANGES.md) 与 [`patches/`](patches)。所有修改均未移除原版权声明，且同样以 AGPL-3.0 授权。
 - **第三方组件**：Node.js 22（MIT 及第三方许可，经 [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) / AtFlun 构建）、KuGouMusicApi（MIT）、`@yakult-green-tea/qq-music-api`（MIT）、`@neteasecloudmusicapienhanced/api`（MIT）等；清单见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
 - **不提供任何担保**；在线音源接口由各音乐平台提供，本项目不托管、不分发任何音乐内容。
 
@@ -155,6 +156,7 @@ Folia is an open-source dynamic-lyric music player built primarily for desktop (
   - Touch-first settings and controls: Android always uses the compact top bar (large menu / search / close buttons) so the options use the full screen width; cards get 16px radii and soft shadows, rows are 48px tall, anchor tabs 42px, segmented controls / buttons / selects 36–38px, sliders get a 22px thumb on a 4px track, switches and info buttons have enlarged hit areas; the two-column layout starts at 600px wide; the Help page hides desktop keyboard-shortcut tables;
   - **Video layer behind the lyrics (video library)**: add several local videos at once; they are stored in the app's private IndexedDB and restored after a restart with no need to upload again. In Settings you can pick the current video, delete one, and toggle "Shuffle videos" (once switched on, changes to a random saved video after each song finishes, with a 650ms cross-fade); a video URL still works too. Videos live in the app's private data and are removed when the app is uninstalled or its data is cleared;
   - **Phone-only switches (Settings -> Playback -> "Phone (Android)")**: **sleep timer** (5-240 minutes, live countdown, pauses playback when it runs out), **playback speed** (0.5x-2x, kept across songs, pitch unchanged), **pause when headphones are unplugged** (pauses when wired headphones are unplugged or Bluetooth audio disconnects; on by default), **shake to skip** (shake the phone for the next track; off by default), **show time and battery** (a small pill in the bottom-right corner, off by default, for the hidden status bar);
+  - **Help page (rewritten for Folia-mobile)**: a guide (online sources, sign-in & local data, local music, video layer, phone features, diagnostics), project & feedback links (GitHub Issues / Releases / upstream Folia / AGPL-3.0), version and device info (copyable), and a "Check for updates" button that compares against the latest GitHub release and links straight to the download; the upstream Discord / QQ group and the "遇到问题?" help dialog are no longer shown;
   - Diagnostics live behind a "诊断 / Diagnostics" button in the **Settings** title bar: a copyable report (Node state, backend logs, proxy log, live endpoint probes, media-session state and a "测试胶囊 / Test capsule" button).
   - "思索 (Ponder)" tutorials and "速记簿 (Scratchpad)" are removed; the two first-run dialogs (release notes and "which view opens when you press play") are remembered in native SharedPreferences and **shown only on the very first launch**.
   - A fixed loopback port (`37821`, with fallbacks) keeps the page origin stable, so **sign-ins, settings and the local library persist across restarts** instead of being wiped every launch.
@@ -162,7 +164,7 @@ Folia is an open-source dynamic-lyric music player built primarily for desktop (
 
 ### Download & install
 
-- The APK is attached to this repository's **[Releases](../../releases)**: `Folia-Android-0.8.4.apk` (currently `0.8.4-android.24`)
+- The APK is attached to this repository's **[Releases](../../releases)**: `Folia-Android-0.8.4.apk` (currently `0.8.4-android.25`)
   - ~160 MB (the embedded Node 22 runtime `libnode.so` is ~113 MB)
   - `arm64-v8a` only, Android 8.0+ (minSdk 26, targetSdk 34), signed with the maintainer's release key (APK Signature Scheme v2).
 - On first launch the app extracts the bundled backends (~8,000 files); online sources become available once it finishes.
@@ -188,6 +190,6 @@ Output: `android/app/build/outputs/apk/release/app-release.apk`. Full instructio
 - **License**: the whole project is released under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [`LICENSE`](LICENSE).
 - **Upstream**: Folia (<https://github.com/chthollyphile/folia-major>, `0.8.4`, AGPL-3.0, main @ `a5e21ea224109b714782c855e3498c132630b546`) and folium-netease (<https://github.com/irtrdr/folium-netease>, `1.0.0`, AGPL-3.0).
 - **Corresponding source**: this repository is the complete corresponding source — the whole Android shell, the bundled backend launcher and relay, replayable patches for Folia and folium-netease (`patches/`), and the scripts that rebuild the exact APK from public upstream (`scripts/`).
-- **Modifications**: 54 files of the Folia web app are modified (~+1606 / −254 lines): removal of Ponder tutorials and the Scratchpad, mobile settings layout, wider player panel, narrower home spine, native-persisted first-run flags, same-origin API self-check exception for QQ/NetEase, touch CSS and viewport tweaks, etc. Details in [`docs/CHANGES.md`](docs/CHANGES.md) and [`patches/`](patches). All upstream copyright notices are kept and all modifications remain AGPL-3.0.
+- **Modifications**: 54 files of the Folia web app are modified (~+1968 / −263 lines): removal of Ponder tutorials and the Scratchpad, mobile settings layout, wider player panel, narrower home spine, native-persisted first-run flags, same-origin API self-check exception for QQ/NetEase, touch CSS and viewport tweaks, etc. Details in [`docs/CHANGES.md`](docs/CHANGES.md) and [`patches/`](patches). All upstream copyright notices are kept and all modifications remain AGPL-3.0.
 - **Third-party components**: Node.js 22 (MIT + third-party licenses, built by nodejs-mobile / AtFlun), KuGouMusicApi (MIT), `@yakult-green-tea/qq-music-api` (MIT), `@neteasecloudmusicapienhanced/api` (MIT) and others — see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 - No warranty of any kind. Online sources call public endpoints of their respective platforms; this project hosts and distributes no music. Use it for personal study only.

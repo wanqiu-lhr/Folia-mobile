@@ -46,7 +46,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FoliaMain";
-    public static final String VERSION = "0.8.4-android.24";
+    public static final String VERSION = "0.8.4-android.25";
 
     private WebView webView;
     private AppServer server;

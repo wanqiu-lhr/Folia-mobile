@@ -2,7 +2,7 @@
 
 Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e3498c132630b546` (2026-12-24).
 
-所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（54 个文件，约 +1606 / −254 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
+所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（54 个文件，约 +1968 / −263 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
 
 ## 1. 功能删减（按维护者要求）
 
@@ -48,7 +48,7 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 - **新增类名钩子**（仅用于 Android CSS，不影响桌面/网页行为）：`st-tabs` / `st-tab-btn` / `st-tab-mark`、`st-seg` / `st-seg-btn`、`st-toggle` / `st-toggle-knob`、`st-btn` / `st-btn-quiet`、`st-info-btn`、`st-search-field` / `st-search-clear`、`st-compact-nav` / `st-nav-btn`、`st-select-trigger` / `st-select-option` / `st-select-menu`、`st-menu-item`、`st-chips` / `st-chip`、`st-settings-window` / `st-content-scroll` / `st-page-summary`、`st-sheet-close` / `st-sheet-btn`；自定义下拉紧凑项行高 30→36px（同步 `COMPACT_METRICS`）。
 - 版本 `0.8.4-android.21`（versionCode 21）；重新构建 `assets/www` 与 APK。
 
-## 7. 视频层：持久化视频库 + 多视频随机切换（0.8.4-android.24）
+## 7. 视频层：持久化视频库 + 多视频随机切换（0.8.4-android.25）
 
 - **持久化视频库**（Android 应用 / 不支持 File System Access 的环境）：
   - `AppDatabase` 新增 Dexie schema `1.1`，独立对象仓库 `video_layer_videos`（`id, addedAt`，记录含 `name/size/type/addedAt/blob`），与缓存表分开，清理歌词/封面/缓存不会误删视频；已有数据库从 1/0.9 无损升级。
@@ -57,21 +57,21 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
   - 存储不足（`QuotaExceededError`）单独识别并提示；对象 URL 延迟 1.6s 释放以支持淡出过渡。
 - **播放页设置（视频层分组）**：移除单文件「选择视频」在 Android 上的会话级限制，改为「视频库」：`添加视频`（可多选，保存后自动启用并设为当前）、每个视频一行（文件名、大小、「当前」标签、设为当前按钮、删除按钮）、`随机切换` 开关（至少 2 个视频时可用）；添加成功/部分失败/空间不足通过状态提示反馈。
 - **播放层**：`VideoLayer` 用双 `<video>`（当前 + 上一段残影）实现 650ms 淡入淡出切换，封装层透明度实时跟随「不透明度」设置；在随机模式、视频层开启、已保存 ≥2 个视频且音乐播放中时，按 45–90 秒随机间隔切换到另一个随机视频（暂停/隐藏时停止计时）。
-- 新增 i18n 文案（zh-CN / en / in / vi 键齐全），版本 `0.8.4-android.24`（versionCode 24）。
+- 新增 i18n 文案（zh-CN / en / in / vi 键齐全），版本 `0.8.4-android.25`（versionCode 25）。
 - 验证：headless Chrome (800×360) 真页面操作：添加 `beach.mp4` + `city.mp4` → IndexedDB 出现 2 条记录、设置列表显示 2 行与「当前」标签、Toast「已保存 2 个视频」；刷新页面后仍显示 2 个视频并恢复当前选择；点「设为当前」切换成功；删除非当前视频后 IndexedDB 与列表剩余 1 条。`tsc` 无新增错误。
 
-## 8. Android 手机专属实用功能：睡眠定时器、拔出耳机自动暂停、摇一摇切歌（0.8.4-android.24）
+## 8. Android 手机专属实用功能：睡眠定时器、拔出耳机自动暂停、摇一摇切歌（0.8.4-android.25）
 
 - **设置 → 播放控制 →「手机（Android）」**（仅 APK 内显示，桌面/网页不出现）：
   - **睡眠定时器**：复用原有 `useSleepTimerStore` / `useSleepTimer`（此前只有桌面命令面板有入口）。两行：开关 + 时长滑块（5–240 分钟，5 分钟步进，默认 15）；开启后显示实时剩余时间（`m:ss`，超 1 小时 `h:mm:ss`），到点自动暂停播放；修改时长会重新计时；时长写入 `sleep_timer_hours/minutes`。
   - **拔出耳机时自动暂停**（默认开）：原生 `PlaybackService` 用 `ACTION_AUDIO_BECOMING_NOISY` 广播（Go 版本 `registerReceiver`，Android 13+ 带 `RECEIVER_NOT_EXPORTED`），服务存活且正在播放时把 `sPlaying=false`、刷新 MediaSession 并 `onMediaAction('pause')` 给网页；开关存 SharedPreferences `auto_pause_unplug`。
   - **摇一摇切歌**（默认关）：`MainActivity` 注册加速度传感器（仅前台且开关打开时监听，`onPause` 注销），低通重力估计后的线性加速度超过 12 m/s² 触发，冷却 1.2 秒，触发 `onMediaAction('next')` 并弹 Toast「已切到下一首」；开关存 `shake_skip`，`setPref` 时即时生效。
   - 两个开关状态存在应用 SharedPreferences（`folia_native`），通过 `FoliaAndroid.getPref/setPref` 读写（新增 `useAndroidSwitch` 钩子）；`OPTIONS` 同步注册，设置搜索可搜到；四个语言文件补全文案。
-- 顺带修正 `MainActivity.VERSION`（诊断报告里的版本号此前停在 `0.8.4-android.18`）→ `0.8.4-android.24`。
+- 顺带修正 `MainActivity.VERSION`（诊断报告里的版本号此前停在 `0.8.4-android.18`）→ `0.8.4-android.25`。
 - 验证：`tools/test_android_phone_settings.cjs`（headless Chrome 800×360 真页面）：新分组页签出现、默认值正确（睡眠关 / 自动暂停开 / 摇一摇关 / 时长 15 分钟）；开启睡眠定时器后 15 分钟倒计时生效并在 3 秒内递减（14:59→14:56）；拖到 45 分钟重新计时（44:59）且 `sleep_timer_minutes=45`；关闭后提示恢复；摇一摇开关写入 `shake_skip=1`；自动暂停开关写入 `auto_pause_unplug=0/1`。`tsc` 无新增错误。
-- 输出 `outputs/Folia-Android-0.8.4.apk`（160,964,873 字节，versionCode 24）；APK 内 JS 含 `androidPhoneSettings`，dex 含 `shake_skip` / `auto_pause_unplug` / `BECOMING_NOISY` / `0.8.4-android.24`。
+- 输出 `outputs/Folia-Android-0.8.4.apk`（160,964,873 字节，versionCode 25）；APK 内 JS 含 `androidPhoneSettings`，dex 含 `shake_skip` / `auto_pause_unplug` / `BECOMING_NOISY` / `0.8.4-android.25`。
 
-## 9. 播放速度、时间/电量浮层、视频随机切换改为「播完一首歌后切换」（0.8.4-android.24）
+## 9. 播放速度、时间/电量浮层、视频随机切换改为「播完一首歌后切换」（0.8.4-android.25）
 
 - **播放速度（设置 → 播放控制 →「手机（Android）」）**：Chips 0.5× / 0.75× / 1× / 1.25× / 1.5× / 2×，写入 `localStorage.playback_speed`（新 store `src/stores/usePlaybackSpeedStore.ts`）。`usePlaybackAudioBridge` 把速度写到音频元素的 `defaultPlaybackRate`（换歌自动保持）和 `playbackRate`，并在 `loadstart/loadedmetadata/play` 时重申、`ratechange` 被改回时（如自动过渡的变速结束恢复 1×）在非 1× 时纠正。音调由浏览器 `preservesPitch` 默认保持。`syncMediaSession` 读取 `audio.playbackRate`，通知/胶囊的播放速率随之同步。
 - **显示时间与电量（默认关）**：`MainActivity.NativeBridge` 新增 `getBattery()`（读 `ACTION_BATTERY_CHANGED` 粘性广播，返回 0–100 或 -1）；`setPref('status_overlay')` 通过 `CustomEvent('folia-pref')` 通知网页。`shim.js` 末尾新增状态浮层：开启时在右下角显示 `HH:MM · 电量%` 小胶囊（`pointer-events:none`，不挡触摸，z-index 2147483000），每 10 秒更新；关闭即移除；开关持久化在 SharedPreferences `status_overlay`。设置行同样由 `useAndroidSwitch` 驱动。
@@ -82,7 +82,23 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
   - 文案 `videoLayerRandomDesc`（四语言）："每播完一首歌后，随机换一个已保存的视频（至少保存 2 个后可用）。" / "After each song finishes, switch to a random saved video (needs at least 2 saved videos)."
 - 验证：`tools/test_android_phone_settings.cjs` 增加播放速度与浮层开关断言：Chips 默认 1×；点 1.5× → `playback_speed=1.5` 且仅 1.5× 选中；点回 1× → `1`；浮层开关写入 `status_overlay=1/0`。`tools/test_status_overlay.cjs` 加载真实 `shim.js`：关时无元素；`status_overlay=1` 重载后出现 `21:23 · 86%` 于 [709,332,81,20]（800×360 屏幕右下角）、`pointer-events:none`、点击穿透；`folia-pref` 事件可即时隐藏/显示。`tsc` 无新增错误。
 - 说明：视频随机切换的触发依赖播放状态与歌曲变化，自动化环境无真实播放，未做端到端触发验证；逻辑已按上述条件实现并经过类型检查与构建。
-- 版本 `0.8.4-android.24`（versionCode 24）；`MainActivity.VERSION` 改为 `0.8.4-android.24`。
+- 版本 `0.8.4-android.25`（versionCode 25）；`MainActivity.VERSION` 改为 `0.8.4-android.25`。
+
+## 10. 帮助页按 Folia-mobile 重写 + 检查更新（0.8.4-android.25）
+
+- 需求：按 Folia-mobile 项目重写帮助页（原帮助页是上游 Folia 的「版本更新 / 遇到问题？/ Discord / QQ 群」与「非官方构建」提示，不适用于本移植版），并「继续加实用功能」。
+- `HelpPage.tsx`：`isAndroidApp()` 时渲染新的 `AndroidHelpPage`（桌面/网页分支保持上游原样）。
+  - 保留「版本更新」入口卡片（打开原发布说明）。
+  - 新增「使用指南」分组（6 条图文行）：在线音源与首次启动、登录与本地数据、本地音乐、播放页视频层、手机专属功能、遇到问题（诊断报告）。
+  - 新增「项目与反馈」分组：问题反馈（GitHub Issues）、下载新版本（GitHub Releases）、上游项目（chthollyphile/folia-major）、开源许可（AGPL-3.0，链接到仓库 LICENSE）；通过 `openOutsideLink` → `window.open`，APK 的 `shouldOverrideUrlLoading` 会用系统浏览器打开。
+  - 「版本」卡片：版本行 `Folia-mobile 0.8.4-android.25 · Folia 0.8.4`（来自 `FoliaAndroid.getInfo().version`）+ 复制；设备行 `HONOR ELZ-AN00 · Android 15 · arm64-v8a`（model / sdk → Android 版本 / abi，可复制）；Folia-mobile 专属「非官方安卓移植」说明（替换上游的非官方构建提示）；「项目：`wanqiu-lhr/Folia-mobile`」。
+  - 去掉：遇到问题？AI 帮助弹窗入口、Discord、QQ 群、FoundUpdateRow / ChinaDrivesRow（桌面更新器）。
+  - 新增「检查更新」行：点击 `fetch('https://api.github.com/repos/wanqiu-lhr/Folia-mobile/releases/latest')`（12s 超时），用 `-android.N` 构建号与当前版本比较 → 「已是最新版本」/「发现新版本 {{version}}」+「下载新版本」（打开最新 Release 的 APK 资源 URL）/ 失败提示（可到下方 Releases 手动查看）。
+- 文案：`help` 段新增 `mobile*` 键 31 个（zh-CN / en / in / vi）。
+- 验证：`tools/test_help_page.cjs`（headless Chrome 800×360，FoliaAndroid stub 带 getInfo）：帮助页标题/分组/按钮正确；版本卡显示 `Folia-mobile 0.8.4-android.24 · Folia 0.8.4`（测试 stub 版本）与设备行；检查更新三种状态（fetch 挂掉 → 失败提示；返回 `v0.8.4-android.24` → 已是最新；返回 `v0.8.4-android.99` → 发现新版本 + 下载新版本按钮）；截图 3 张检查布局。`tsc` 无新增错误。
+- 事故与恢复：一次本地化脚本因 `io.open(..., newline='\\n')` 写错把 `zh-CN.ts` 截断为 0 字节；用 `git show HEAD:` 取回上游原文 + `git apply --include=src/i18n/locales/zh-CN.ts` 重放 `patches/folia-0.8.4-android.patch`（v24 状态）后重新插入新键恢复，行数与 keys 校验一致。教训：修改大语言文件的脚本先写文件再运行，不要在内联 heredoc 里叠转义。
+- 版本 `0.8.4-android.25`（versionCode 25，`MainActivity.VERSION` 同步），54 个网页文件 +1968 / −263 行。
+- 输出：`outputs/Folia-Android-0.8.4.apk`（160,973,124 字节，sha256 d300e4f5…31b86），APK 内 JS 含 mobileBuildNotice / mobileUpdateFound / `wanqiu-lhr/Folia-mobile`，dex 含 `0.8.4-android.25`。
 
 ## 版本记录
 
@@ -107,6 +123,7 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 | 0.8.4-android.17–19 | 内部迭代（未单独公开发布）：播控与诊断细节打磨；修复暂停后无法继续播放（不再暂停 WebView） |
 | 0.8.4-android.20 | 首个公开发布版本：整理仓库与构建脚本，仅保留酷狗 / QQ 音乐 / 网易云音乐三个在线音源 |
 | 0.8.4-android.21 | 安卓触控 UI 与组件打磨：设置紧凑顶栏 + 全宽双列（600px 起）、大号触控控件（页签/分段/按钮/下拉/滑块/开关热区）、卡片圆角与行高、帮助页隐藏键盘表、双列滚动高亮修复、主页书脊加大 |
-| 0.8.4-android.24 | 视频层视频库：多视频添加并持久化到应用数据（重启自动恢复）、列表管理/设为当前/删除、播放时 45–90 秒随机切换 + 650ms 淡入淡出；Android 设置页不再每次重新选视频 |
-| 0.8.4-android.24 | 手机专属实用功能：设置里新增睡眠定时器（5–240 分钟 + 实时倒计时 + 到点暂停）、拔出耳机/断开蓝牙自动暂停（默认开）、摇一摇切歌（默认关）；修正诊断版本号常量 |
-| 0.8.4-android.24 | 播放速度 0.5×–2×（切歌保持）、右下角时间+电量浮层（默认关）、视频随机切换改为每播完一首歌后切换（替换 45–90 秒定时） |
+| 0.8.4-android.25 | 视频层视频库：多视频添加并持久化到应用数据（重启自动恢复）、列表管理/设为当前/删除、播放时 45–90 秒随机切换 + 650ms 淡入淡出；Android 设置页不再每次重新选视频 |
+| 0.8.4-android.25 | 手机专属实用功能：设置里新增睡眠定时器（5–240 分钟 + 实时倒计时 + 到点暂停）、拔出耳机/断开蓝牙自动暂停（默认开）、摇一摇切歌（默认关）；修正诊断版本号常量 |
+| 0.8.4-android.25 | 播放速度 0.5×–2×（切歌保持）、右下角时间+电量浮层（默认关）、视频随机切换改为每播完一首歌后切换（替换 45–90 秒定时） |
+| 0.8.4-android.25 | 帮助页按 Folia-mobile 重写（使用指南 / 项目与反馈 / 版本与设备 / AGPL 链接），新增「检查更新」对比 GitHub 最新 Release 并直达下载；移除上游 Discord / QQ 群 / 帮助弹窗 |

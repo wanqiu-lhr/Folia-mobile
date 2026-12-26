@@ -755,46 +755,334 @@ index e98c8a4f..ba3520a0 100644
              </Group>
  
 diff --git a/src/components/modal/settings/pages/HelpPage.tsx b/src/components/modal/settings/pages/HelpPage.tsx
-index 63b31a89..a956b4e7 100644
+index 63b31a89..f49dd2c2 100644
 --- a/src/components/modal/settings/pages/HelpPage.tsx
 +++ b/src/components/modal/settings/pages/HelpPage.tsx
-@@ -3,7 +3,7 @@ import { ChevronRight, CircleHelp, ExternalLink, Lightbulb, MessageCircle, Spark
+@@ -1,9 +1,8 @@
+ import React from 'react';
+-import { ChevronRight, CircleHelp, ExternalLink, Lightbulb, MessageCircle, Sparkles, Users, type LucideIcon } from 'lucide-react';
++import { Bug, ChevronRight, CircleHelp, Cloud, Download, ExternalLink, Film, FolderOpen, KeyRound, MessageCircle, Scale, Smartphone, Sparkles, Stethoscope, Users, type LucideIcon } from 'lucide-react';
  import { useTranslation } from 'react-i18next';
- import { openPonderNavigation } from '../../../../services/ponder/pagePonderTarget';
+-import { openPonderNavigation } from '../../../../services/ponder/pagePonderTarget';
  import { BUILD_KIND_TAGS, getBuildKind } from '../../../../utils/buildProvenance';
 -import { PRIMARY_MODIFIER_LABEL } from '../../../../utils/platform';
 +import { PRIMARY_MODIFIER_LABEL, isAndroidApp } from '../../../../utils/platform';
  import { openDiscordInvite } from '../../../shared/discordCommunity';
  import { QQ_COMMUNITY_GROUP_NUMBER } from '../../../shared/qqCommunity';
  import { HELP_TAB_PLAYER_CONTROLS, HELP_TAB_PRIMARY_SHORTCUTS } from '../../userGuideContent';
-@@ -110,17 +110,10 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+@@ -14,15 +13,27 @@ import { ChinaDrivesRow } from './ChinaDrivesRow';
+ import { iconLabel } from './iconLabel';
+ 
+ // src/components/modal/settings/pages/HelpPage.tsx
+-// The 帮助 page, reached from the foot of the side list: two entry cards (the release notes, the
+-// Ponder tutorials), the keyboard shortcuts and the player's keys side by side, where to get help
+-// (the help dialog, the Discord server, the QQ group), and the version with a found update and the
+-// project link. A build that is not this repository's own says so under its version. It is not a settings category, so it
+-// is not in pages/index.ts and the search does not list it; the settings window mounts it itself
+-// and hands it the two dialogs it opens.
++// The 帮助 page, reached from the foot of the side list.
++//
++// Folia-mobile (the Android build): an entry for the release notes, a short guide to what this app
++// is and does (bundled sources, sign-in, local library, video layer, phone-only switches,
++// diagnostics), the project and feedback links (GitHub issues, releases, the upstream Folia
++// project, AGPL-3.0) and the version card with the app version, the device and the unofficial-port
++// notice. The upstream Folia communities (Discord, QQ group), the Folia help dialog and the desktop
++// shortcuts are not shown there: they belong to the upstream app, not to this port.
++//
++// Everywhere else the page is the upstream one: the release notes and tutorial entry cards, the
++// keyboard shortcuts and the player's keys side by side, where to get help (the help dialog, the
++// Discord server, the QQ group), and the version with a found update and the project link.
+ 
+ const REPOSITORY_URL = 'https://github.com/chthollyphile/folia-major';
+ const REPOSITORY_NAME = 'chthollyphile/folia-major';
++const ANDROID_REPOSITORY_URL = 'https://github.com/wanqiu-lhr/Folia-mobile';
++const ANDROID_REPOSITORY_NAME = 'wanqiu-lhr/Folia-mobile';
++const ANDROID_ISSUES_URL = `${ANDROID_REPOSITORY_URL}/issues`;
++const ANDROID_RELEASES_URL = `${ANDROID_REPOSITORY_URL}/releases`;
++const ANDROID_LICENSE_URL = `${ANDROID_REPOSITORY_URL}/blob/main/LICENSE`;
++const ANDROID_LATEST_RELEASE_API = 'https://api.github.com/repos/wanqiu-lhr/Folia-mobile/releases/latest';
+ const BUILD_KIND = getBuildKind();
+ const VERSION_INFO = (__DOCKER_STACK_VERSION__
+     ? `${__APP_VERSION_LABEL__} v${__APP_VERSION__} · Stack ${__DOCKER_STACK_VERSION__} · ${__COMMIT_HASH__}`
+@@ -35,6 +46,8 @@ const SHORTCUTS: SettingsGroupDef = { id: 'helpShortcuts', titleKey: 'help.keybo
+ const PLAYER_KEYS: SettingsGroupDef = { id: 'helpPlayerControls', titleKey: 'help.playerControls' };
+ const SUPPORT: SettingsGroupDef = { id: 'helpSupport', titleKey: 'aiHelp.title' };
+ const ABOUT: SettingsGroupDef = { id: 'helpAbout', titleKey: 'help.version' };
++const GUIDE: SettingsGroupDef = { id: 'helpMobileGuide', titleKey: 'help.mobileGuide' };
++const LINKS: SettingsGroupDef = { id: 'helpMobileLinks', titleKey: 'help.mobileLinks' };
+ 
+ /** Two columns that become one where a column would be narrower than 280px. */
+ const COLUMNS_CLASS = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-x-3';
+@@ -89,6 +102,96 @@ const KeyRow: React.FC<KeyRowProps> = ({ label, withPrimaryModifier, keys }) =>
+     </div>
+ );
+ 
++// ---------------------------------------------------------------- Folia-mobile (Android)
++
++type AndroidInfo = {
++    version?: string;
++    sdk?: number;
++    model?: string;
++    abi?: string;
++};
++
++/** What the native bridge reports about this install and phone (FoliaAndroid.getInfo()); {} when unavailable. */
++const readAndroidInfo = (): AndroidInfo => {
++    try {
++        const bridge = (window as unknown as { FoliaAndroid?: { getInfo?: () => string } }).FoliaAndroid;
++        const raw = bridge?.getInfo?.();
++        const parsed = raw ? JSON.parse(raw) : null;
++        return parsed && typeof parsed === 'object' ? parsed as AndroidInfo : {};
++    } catch {
++        return {};
++    }
++};
++
++/** Android API level to the marketing release shown next to the device model. */
++const ANDROID_RELEASES: Readonly<Record<number, string>> = {
++    26: '8.0', 27: '8.1', 28: '9', 29: '10', 30: '11', 31: '12', 32: '12L', 33: '13', 34: '14', 35: '15', 36: '16',
++};
++
++/** "HONOR ELZ-AN00 · Android 15 · arm64-v8a" from the native info, or '' when there is none. */
++const androidDeviceLine = (info: AndroidInfo): string => {
++    const parts: string[] = [];
++    if (info.model) parts.push(String(info.model));
++    if (typeof info.sdk === 'number' && info.sdk > 0) parts.push(`Android ${ANDROID_RELEASES[info.sdk] ?? info.sdk}`);
++    if (info.abi) parts.push(String(info.abi));
++    return parts.join(' · ');
++};
++
++/** The calendar build number of an Android version ("0.8.4-android.24" -> 24); 0 when absent. */
++const androidBuildNumber = (version: string | undefined): number => {
++    const match = /-android\.(\d+)/.exec(version || '');
++    return match ? Number(match[1]) : 0;
++};
++
++type UpdateCheck =
++    | { phase: 'idle' }
++    | { phase: 'checking' }
++    | { phase: 'latest'; tag: string }
++    | { phase: 'found'; tag: string; pageUrl: string; apkUrl: string }
++    | { phase: 'error' };
++
++type GuideItem = { icon: LucideIcon; titleKey: string; descKey: string };
++
++/** What the Android app is and does, in the order a new user meets it. */
++const ANDROID_GUIDE: ReadonlyArray<GuideItem> = [
++    { icon: Cloud, titleKey: 'help.mobileGuideSourcesTitle', descKey: 'help.mobileGuideSourcesDesc' },
++    { icon: KeyRound, titleKey: 'help.mobileGuideLoginTitle', descKey: 'help.mobileGuideLoginDesc' },
++    { icon: FolderOpen, titleKey: 'help.mobileGuideLocalTitle', descKey: 'help.mobileGuideLocalDesc' },
++    { icon: Film, titleKey: 'help.mobileGuideVideoTitle', descKey: 'help.mobileGuideVideoDesc' },
++    { icon: Smartphone, titleKey: 'help.mobileGuidePhoneTitle', descKey: 'help.mobileGuidePhoneDesc' },
++    { icon: Stethoscope, titleKey: 'help.mobileGuideDiagTitle', descKey: 'help.mobileGuideDiagDesc' },
++];
++
++/** A guide row: an icon, a title and one explanation under it. */
++const GuideRow: React.FC<{ icon: LucideIcon; title: string; desc: string }> = ({ icon: Icon, title, desc }) => (
++    <div className="st-row relative flex items-start gap-3 py-3 pl-4 pr-4">
++        <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-[var(--st-fill)] text-[color:var(--st-t1)]">
++            <Icon size={16} />
++        </span>
++        <div className="min-w-0 flex-1">
++            <div className="text-sm font-medium leading-5 text-[color:var(--st-t1)]">{title}</div>
++            <div className="mt-0.5 text-xs leading-[18px] text-[color:var(--st-t2)]">{desc}</div>
++        </div>
++    </div>
++);
++
++type LinkRowProps = {
++    icon: LucideIcon;
++    label: string;
++    action: string;
++    url: string;
++};
++
++/** A row of the "Project & feedback" card: what it is on the left, the site it opens on the right. */
++const LinkRow: React.FC<LinkRowProps> = ({ icon, label, action, url }) => (
++    <Row label={iconLabel(icon, label)}>
++        <Button variant="quiet" onClick={() => openOutsideLink(url)}>
++            {action}
++            <ExternalLink size={12} />
++        </Button>
++    </Row>
++);
++
+ type HelpPageProps = {
+     onOpenReleaseNotes: () => void;
+     /** Opens the 遇到问题？ dialog. */
+@@ -97,8 +200,53 @@ type HelpPageProps = {
+     onProjectLabelClick: () => void;
+ };
+ 
+-const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, onProjectLabelClick }) => {
++/** The 帮助 page inside the Android app (Folia-mobile). */
++const AndroidHelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onProjectLabelClick }) => {
+     const { t } = useTranslation();
++    const info = React.useMemo(readAndroidInfo, []);
++    const deviceLine = androidDeviceLine(info);
++    const versionLine = `${info.version ? `Folia-mobile ${info.version}` : `Folia-mobile v${__APP_VERSION__}`} · Folia ${__APP_VERSION__}`;
++    const [update, setUpdate] = React.useState<UpdateCheck>({ phase: 'idle' });
++
++    // Asks GitHub for the latest Folia-mobile release and compares its calendar build number with
++    // this install's. A failure (no GitHub access, rate limit) only says so; the Releases page is
++    // always one tap away in the card below.
++    const checkForUpdate = async () => {
++        if (update.phase === 'checking') return;
++        setUpdate({ phase: 'checking' });
++        try {
++            const controller = new AbortController();
++            const timer = window.setTimeout(() => controller.abort(), 12000);
++            let res: Response;
++            try {
++                res = await fetch(ANDROID_LATEST_RELEASE_API, {
++                    headers: { Accept: 'application/vnd.github+json' },
++                    signal: controller.signal,
++                    cache: 'no-store',
++                });
++            } finally {
++                window.clearTimeout(timer);
++            }
++            if (!res.ok) throw new Error(`HTTP ${res.status}`);
++            const data = await res.json() as {
++                tag_name?: string;
++                html_url?: string;
++                assets?: ReadonlyArray<{ name?: string; browser_download_url?: string }>;
++            };
++            const tag = String(data.tag_name || '').trim();
++            if (!tag) throw new Error('release without tag');
++            const current = androidBuildNumber(info.version);
++            const latest = androidBuildNumber(tag);
++            if (current > 0 && latest <= current) {
++                setUpdate({ phase: 'latest', tag });
++                return;
++            }
++            const apk = (data.assets ?? []).find(asset => /\.apk$/i.test(asset.name || ''))?.browser_download_url;
++            setUpdate({ phase: 'found', tag, pageUrl: data.html_url || ANDROID_RELEASES_URL, apkUrl: apk || data.html_url || ANDROID_RELEASES_URL });
++        } catch {
++            setUpdate({ phase: 'error' });
++        }
++    };
+ 
+     return (
+         <>
+@@ -110,17 +258,92 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
                      line={t('help.releaseNotesDescription')}
                      onClick={onOpenReleaseNotes}
                  />
--                <Tile
++            </div>
++
++            <Group def={GUIDE}>
++                {ANDROID_GUIDE.map(item => (
++                    <GuideRow key={item.titleKey} icon={item.icon} title={t(item.titleKey)} desc={t(item.descKey)} />
++                ))}
++            </Group>
++
++            <Group def={LINKS}>
++                <LinkRow icon={Bug} label={t('help.mobileIssues')} action={t('help.mobileIssuesAction')} url={ANDROID_ISSUES_URL} />
++                <LinkRow icon={Download} label={t('help.mobileReleases')} action={t('help.mobileReleasesAction')} url={ANDROID_RELEASES_URL} />
++                <LinkRow icon={ExternalLink} label={t('help.mobileUpstream')} action={t('help.mobileUpstreamAction')} url={REPOSITORY_URL} />
++                <LinkRow icon={Scale} label={t('help.mobileLicense')} action={t('help.mobileLicenseAction')} url={ANDROID_LICENSE_URL} />
++            </Group>
++
++            <Group def={ABOUT} bare>
++                <Row label={t('help.version')}>
++                    {/* One piece of the row: a version too long for its line breaks inside itself and keeps the button beside it. */}
++                    <span className="flex min-w-0 items-center gap-2">
++                        <span className="min-w-0 select-text text-right font-mono text-xs text-[color:var(--st-t2)] [overflow-wrap:anywhere]">{versionLine}</span>
++                        <CopyButton text={versionLine} />
++                    </span>
++                </Row>
++                {deviceLine && (
++                    <Row label={t('help.mobileDevice')}>
++                        <span className="flex min-w-0 items-center gap-2">
++                            <span className="min-w-0 select-text text-right text-xs text-[color:var(--st-t2)] [overflow-wrap:anywhere]">{deviceLine}</span>
++                            <CopyButton text={deviceLine} />
++                        </span>
++                    </Row>
++                )}
++                <Row
++                    label={t('help.mobileUpdate')}
++                    hint={update.phase === 'found'
++                        ? t('help.mobileUpdateFound', { version: update.tag })
++                        : update.phase === 'latest'
++                            ? t('help.mobileUpdateLatest')
++                            : update.phase === 'error'
++                                ? t('help.mobileUpdateError')
++                                : undefined}
++                >
++                    {update.phase === 'found' ? (
++                        <Button variant="quiet" onClick={() => openOutsideLink(update.apkUrl)}>
++                            {t('help.mobileUpdateDownload')}
++                            <ExternalLink size={12} />
++                        </Button>
++                    ) : (
++                        <Button variant="quiet" onClick={() => void checkForUpdate()} disabled={update.phase === 'checking'}>
++                            {update.phase === 'checking' ? t('help.mobileUpdateChecking') : t('help.mobileUpdateCheck')}
++                        </Button>
++                    )}
++                </Row>
++                <Row sub notice={t('help.mobileBuildNotice')} />
++                <Row
++                    label={(
++                        // The settings window counts the clicks and shows the cat at the seventh.
++                        <button type="button" onClick={onProjectLabelClick} className="cursor-default">{t('help.madeBy')}</button>
++                    )}
++                >
++                    <Button variant="quiet" onClick={() => openOutsideLink(ANDROID_REPOSITORY_URL)}>
++                        {ANDROID_REPOSITORY_NAME}
++                        <ExternalLink size={12} />
++                    </Button>
++                </Row>
++            </Group>
++        </>
++    );
++};
++
++const HelpPage: React.FC<HelpPageProps> = (props) => {
++    const { t } = useTranslation();
++
++    if (isAndroidApp()) return <AndroidHelpPage {...props} />;
++
++    return (
++        <>
++            <div className={`${COLUMNS_CLASS} mt-5 gap-y-3`}>
+                 <Tile
 -                    testId="help-page-ponder"
 -                    icon={Lightbulb}
 -                    title={t('help.ponder')}
 -                    line={t('help.ponderDescription')}
 -                    onClick={openPonderNavigation}
--                />
++                    testId="help-release-notes"
++                    icon={Sparkles}
++                    title={t('help.releaseNotes')}
++                    line={t('help.releaseNotesDescription')}
++                    onClick={props.onOpenReleaseNotes}
+                 />
              </div>
  
 -            {/* Each group is the first in a cell of its own, so the two headings stand level; the
 -                cells then sit as far under the cards above as any group does. */}
-+            {/* Keyboard shortcut tables are desktop-only: on the Android touch build they are hidden. */}
-+            {!isAndroidApp() && (
              <div className={`${COLUMNS_CLASS} mt-2 gap-y-2`}>
                  <div>
                      <Group def={SHORTCUTS}>
-@@ -142,6 +135,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
-                     </Group>
-                 </div>
+@@ -144,7 +367,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
              </div>
-+            )}
  
              <Group def={SUPPORT} bare>
-                 <Row label={iconLabel(CircleHelp, t('aiHelp.openButton'))} onClick={onOpenAiHelp} />
+-                <Row label={iconLabel(CircleHelp, t('aiHelp.openButton'))} onClick={onOpenAiHelp} />
++                <Row label={iconLabel(CircleHelp, t('aiHelp.openButton'))} onClick={props.onOpenAiHelp} />
+                 <Row label={iconLabel(MessageCircle, t('help.joinDiscord'))} onClick={openDiscordInvite} />
+                 {/* A QQ group has no link that opens it: the row gives its number to copy. */}
+                 <Row label={iconLabel(Users, t('help.communityQq'))}>
+@@ -168,7 +391,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+                 <Row
+                     label={(
+                         // The settings window counts the clicks and shows the cat at the seventh.
+-                        <button type="button" onClick={onProjectLabelClick} className="cursor-default">{t('help.madeBy')}</button>
++                        <button type="button" onClick={props.onProjectLabelClick} className="cursor-default">{t('help.madeBy')}</button>
+                     )}
+                 >
+                     <Button variant="quiet" onClick={() => openOutsideLink(REPOSITORY_URL)}>
 diff --git a/src/components/modal/settings/pages/HomePage.tsx b/src/components/modal/settings/pages/HomePage.tsx
 index 48caf126..f1f7ce05 100644
 --- a/src/components/modal/settings/pages/HomePage.tsx
@@ -1735,10 +2023,48 @@ index 32013248..85bb52b5 100644
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
 diff --git a/src/i18n/locales/en.ts b/src/i18n/locales/en.ts
-index 3e99f4c0..73d214bc 100644
+index 3e99f4c0..6ee554d4 100644
 --- a/src/i18n/locales/en.ts
 +++ b/src/i18n/locales/en.ts
-@@ -4732,6 +4732,19 @@ export default {
+@@ -2671,6 +2671,37 @@ export default {
+     "qqGroupNumberCopied": "Group number copied",
+     "releaseNotes": "What's new",
+     "releaseNotesDescription": "Review the changes in this version",
++    "mobileGuide": "Guide",
++    "mobileGuideSourcesTitle": "Online sources",
++    "mobileGuideSourcesDesc": "The KuGou Music, QQ Music and NetEase Cloud Music backends are bundled with the app and unpacked on the first launch (about 10–30 s); online sources are unavailable meanwhile and later launches start at once.",
++    "mobileGuideLoginTitle": "Sign-in and local data",
++    "mobileGuideLoginDesc": "NetEase Cloud Music can be signed in by QR code on its sign-in page; sign-ins, library and settings stay on this device and survive restarts.",
++    "mobileGuideLocalTitle": "Local music",
++    "mobileGuideLocalDesc": "When adding a folder to the local library, grant \"All files access\" as prompted; tags, covers and lyrics are read and cached on the device only.",
++    "mobileGuideVideoTitle": "Video layer",
++    "mobileGuideVideoDesc": "Settings → Player → Video layer lets you add several videos at once, restored after a restart; with \"Shuffle videos\" on, a different video plays after each song finishes.",
++    "mobileGuidePhoneTitle": "Phone features",
++    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery.",
++    "mobileGuideDiagTitle": "Trouble?",
++    "mobileGuideDiagDesc": "Tap \"Diagnostics\" in the Settings title bar for a report (Node state, backend logs, live probes, media session); copy it with a description of the problem into GitHub Issues, or send it to the maintainer.",
++    "mobileLinks": "Project & feedback",
++    "mobileIssues": "Issues",
++    "mobileIssuesAction": "GitHub Issues",
++    "mobileReleases": "New versions",
++    "mobileReleasesAction": "GitHub Releases",
++    "mobileUpstream": "Upstream project",
++    "mobileUpstreamAction": "chthollyphile/folia-major",
++    "mobileLicense": "License",
++    "mobileLicenseAction": "AGPL-3.0",
++    "mobileDevice": "Device",
++    "mobileBuildNotice": "Unofficial Android port: Folia-mobile is a community Android wrapper of Folia, not affiliated with or endorsed by its author (chthollyphile) and not an official Folia release. Online sources call public platform endpoints for personal study only; this app distributes no music.",
++    "mobileUpdate": "Check for updates",
++    "mobileUpdateCheck": "Check",
++    "mobileUpdateChecking": "Checking…",
++    "mobileUpdateLatest": "You are on the latest version",
++    "mobileUpdateFound": "New version {{version}} is available",
++    "mobileUpdateError": "Check failed; GitHub may be unreachable. Open Releases below to look manually",
++    "mobileUpdateDownload": "Download update",
+     "majorUpdateLabel": "{{codename}} Update · Major update",
+     "servicePackLabel": "{{codename}} Update SP{{servicePack}} · Major update",
+     "ponder": "Ponder Help",
+@@ -4732,6 +4763,19 @@ export default {
      "videoLayerPickFile": "Choose video",
      "videoLayerRegrant": "Allow access again",
      "videoLayerClearFile": "Clear local video",
@@ -1758,7 +2084,7 @@ index 3e99f4c0..73d214bc 100644
      "videoLayerPickFailed": "Could not open the video",
      "videoLayerUrl": "Video URL",
      "videoLayerUrlDesc": "Used when no local video is chosen.",
-@@ -4759,6 +4772,20 @@ export default {
+@@ -4759,6 +4803,20 @@ export default {
      "neteaseScrobbleSignInHint": "Sign in to NetEase Cloud Music to use this.",
      "queueDefaultBehavior": "Default position when adding to queue",
      "settingsHeadingPlaybackBehavior": "Playback behavior",
@@ -1780,10 +2106,48 @@ index 3e99f4c0..73d214bc 100644
      "queueNextLabel": "Append to next",
      "newVersionFound": "New version found v{{version}}",
 diff --git a/src/i18n/locales/in.ts b/src/i18n/locales/in.ts
-index 2b8c418e..99d7f4b9 100644
+index 2b8c418e..bacca9b3 100644
 --- a/src/i18n/locales/in.ts
 +++ b/src/i18n/locales/in.ts
-@@ -4732,6 +4732,19 @@ export default {
+@@ -2671,6 +2671,37 @@ export default {
+     "qqGroupNumberCopied": "Nomor grup disalin",
+     "releaseNotes": "Yang baru",
+     "releaseNotesDescription": "Lihat perubahan pada versi ini",
++    "mobileGuide": "Guide",
++    "mobileGuideSourcesTitle": "Online sources",
++    "mobileGuideSourcesDesc": "The KuGou Music, QQ Music and NetEase Cloud Music backends are bundled with the app and unpacked on the first launch (about 10–30 s); online sources are unavailable meanwhile and later launches start at once.",
++    "mobileGuideLoginTitle": "Sign-in and local data",
++    "mobileGuideLoginDesc": "NetEase Cloud Music can be signed in by QR code on its sign-in page; sign-ins, library and settings stay on this device and survive restarts.",
++    "mobileGuideLocalTitle": "Local music",
++    "mobileGuideLocalDesc": "When adding a folder to the local library, grant \"All files access\" as prompted; tags, covers and lyrics are read and cached on the device only.",
++    "mobileGuideVideoTitle": "Video layer",
++    "mobileGuideVideoDesc": "Settings → Player → Video layer lets you add several videos at once, restored after a restart; with \"Shuffle videos\" on, a different video plays after each song finishes.",
++    "mobileGuidePhoneTitle": "Phone features",
++    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery.",
++    "mobileGuideDiagTitle": "Trouble?",
++    "mobileGuideDiagDesc": "Tap \"Diagnostics\" in the Settings title bar for a report (Node state, backend logs, live probes, media session); copy it with a description of the problem into GitHub Issues, or send it to the maintainer.",
++    "mobileLinks": "Project & feedback",
++    "mobileIssues": "Issues",
++    "mobileIssuesAction": "GitHub Issues",
++    "mobileReleases": "New versions",
++    "mobileReleasesAction": "GitHub Releases",
++    "mobileUpstream": "Upstream project",
++    "mobileUpstreamAction": "chthollyphile/folia-major",
++    "mobileLicense": "License",
++    "mobileLicenseAction": "AGPL-3.0",
++    "mobileDevice": "Device",
++    "mobileBuildNotice": "Unofficial Android port: Folia-mobile is a community Android wrapper of Folia, not affiliated with or endorsed by its author (chthollyphile) and not an official Folia release. Online sources call public platform endpoints for personal study only; this app distributes no music.",
++    "mobileUpdate": "Check for updates",
++    "mobileUpdateCheck": "Check",
++    "mobileUpdateChecking": "Checking…",
++    "mobileUpdateLatest": "You are on the latest version",
++    "mobileUpdateFound": "New version {{version}} is available",
++    "mobileUpdateError": "Check failed; GitHub may be unreachable. Open Releases below to look manually",
++    "mobileUpdateDownload": "Download update",
+     "majorUpdateLabel": "{{codename}} Update · Pembaruan besar",
+     "servicePackLabel": "{{codename}} Update SP{{servicePack}} · Pembaruan besar",
+     "ponder": "Ponder Bantuan",
+@@ -4732,6 +4763,19 @@ export default {
      "videoLayerPickFile": "Pilih video",
      "videoLayerRegrant": "Izinkan akses lagi",
      "videoLayerClearFile": "Hapus video lokal",
@@ -1803,7 +2167,7 @@ index 2b8c418e..99d7f4b9 100644
      "videoLayerPickFailed": "Tidak dapat membuka video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dipakai saat tidak ada video lokal yang dipilih.",
-@@ -4759,6 +4772,20 @@ export default {
+@@ -4759,6 +4803,20 @@ export default {
      "neteaseScrobbleSignInHint": "Masuk ke NetEase Cloud Music untuk memakai ini.",
      "queueDefaultBehavior": "Posisi default saat menambahkan ke antrean",
      "settingsHeadingPlaybackBehavior": "Perilaku pemutaran",
@@ -1825,10 +2189,48 @@ index 2b8c418e..99d7f4b9 100644
      "queueNextLabel": "Tambahkan ke berikutnya",
      "newVersionFound": "Versi baru ditemukan v{{version}}",
 diff --git a/src/i18n/locales/vi.ts b/src/i18n/locales/vi.ts
-index 820e7a17..2caa6cf5 100644
+index 820e7a17..37ad2420 100644
 --- a/src/i18n/locales/vi.ts
 +++ b/src/i18n/locales/vi.ts
-@@ -4732,6 +4732,19 @@ export default {
+@@ -2671,6 +2671,37 @@ export default {
+     "qqGroupNumberCopied": "Đã sao chép số nhóm",
+     "releaseNotes": "Có gì mới",
+     "releaseNotesDescription": "Xem các thay đổi trong phiên bản này",
++    "mobileGuide": "Guide",
++    "mobileGuideSourcesTitle": "Online sources",
++    "mobileGuideSourcesDesc": "The KuGou Music, QQ Music and NetEase Cloud Music backends are bundled with the app and unpacked on the first launch (about 10–30 s); online sources are unavailable meanwhile and later launches start at once.",
++    "mobileGuideLoginTitle": "Sign-in and local data",
++    "mobileGuideLoginDesc": "NetEase Cloud Music can be signed in by QR code on its sign-in page; sign-ins, library and settings stay on this device and survive restarts.",
++    "mobileGuideLocalTitle": "Local music",
++    "mobileGuideLocalDesc": "When adding a folder to the local library, grant \"All files access\" as prompted; tags, covers and lyrics are read and cached on the device only.",
++    "mobileGuideVideoTitle": "Video layer",
++    "mobileGuideVideoDesc": "Settings → Player → Video layer lets you add several videos at once, restored after a restart; with \"Shuffle videos\" on, a different video plays after each song finishes.",
++    "mobileGuidePhoneTitle": "Phone features",
++    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery.",
++    "mobileGuideDiagTitle": "Trouble?",
++    "mobileGuideDiagDesc": "Tap \"Diagnostics\" in the Settings title bar for a report (Node state, backend logs, live probes, media session); copy it with a description of the problem into GitHub Issues, or send it to the maintainer.",
++    "mobileLinks": "Project & feedback",
++    "mobileIssues": "Issues",
++    "mobileIssuesAction": "GitHub Issues",
++    "mobileReleases": "New versions",
++    "mobileReleasesAction": "GitHub Releases",
++    "mobileUpstream": "Upstream project",
++    "mobileUpstreamAction": "chthollyphile/folia-major",
++    "mobileLicense": "License",
++    "mobileLicenseAction": "AGPL-3.0",
++    "mobileDevice": "Device",
++    "mobileBuildNotice": "Unofficial Android port: Folia-mobile is a community Android wrapper of Folia, not affiliated with or endorsed by its author (chthollyphile) and not an official Folia release. Online sources call public platform endpoints for personal study only; this app distributes no music.",
++    "mobileUpdate": "Check for updates",
++    "mobileUpdateCheck": "Check",
++    "mobileUpdateChecking": "Checking…",
++    "mobileUpdateLatest": "You are on the latest version",
++    "mobileUpdateFound": "New version {{version}} is available",
++    "mobileUpdateError": "Check failed; GitHub may be unreachable. Open Releases below to look manually",
++    "mobileUpdateDownload": "Download update",
+     "majorUpdateLabel": "Cập nhật {{codename}} · Bản cập nhật lớn",
+     "servicePackLabel": "Cập nhật {{codename}} SP{{servicePack}} · Bản cập nhật lớn",
+     "ponder": "Trợ giúp Khám phá",
+@@ -4732,6 +4763,19 @@ export default {
      "videoLayerPickFile": "Chọn video",
      "videoLayerRegrant": "Cấp lại quyền truy cập",
      "videoLayerClearFile": "Xóa video nội bộ",
@@ -1848,7 +2250,7 @@ index 820e7a17..2caa6cf5 100644
      "videoLayerPickFailed": "Không thể mở video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dùng khi chưa chọn video nội bộ.",
-@@ -4759,6 +4772,20 @@ export default {
+@@ -4759,6 +4803,20 @@ export default {
      "neteaseScrobbleSignInHint": "Đăng nhập NetEase Cloud Music để sử dụng.",
      "queueDefaultBehavior": "Vị trí mặc định khi thêm vào hàng đợi",
      "settingsHeadingPlaybackBehavior": "Hành vi phát lại",
@@ -1870,10 +2272,48 @@ index 820e7a17..2caa6cf5 100644
      "queueNextLabel": "Phát kế tiếp",
      "newVersionFound": "Phát hiện phiên bản mới v{{version}}",
 diff --git a/src/i18n/locales/zh-CN.ts b/src/i18n/locales/zh-CN.ts
-index ed719072..f3378560 100644
+index ed719072..676e1276 100644
 --- a/src/i18n/locales/zh-CN.ts
 +++ b/src/i18n/locales/zh-CN.ts
-@@ -4733,6 +4733,19 @@ export default {
+@@ -2671,6 +2671,37 @@ export default {
+     "qqGroupNumberCopied": "群号已复制",
+     "releaseNotes": "版本更新",
+     "releaseNotesDescription": "查看这个版本带来的变化",
++    "mobileGuide": "使用指南",
++    "mobileGuideSourcesTitle": "在线音源",
++    "mobileGuideSourcesDesc": "酷狗音乐、QQ 音乐、网易云音乐三个后端内置于应用，首次启动会自动解压（约 10–30 秒），期间在线音源暂不可用；之后启动无需等待。",
++    "mobileGuideLoginTitle": "登录与本地数据",
++    "mobileGuideLoginDesc": "网易云音乐可在登录页扫码登录；登录状态、曲库和设置都保存在本机，重启应用后保留。",
++    "mobileGuideLocalTitle": "本地音乐",
++    "mobileGuideLocalDesc": "在本地曲库添加文件夹时，按提示授予「所有文件访问权限」；曲目信息、封面与歌词只在本机读取和缓存。",
++    "mobileGuideVideoTitle": "播放页视频层",
++    "mobileGuideVideoDesc": "在 设置 → 播放页 → 视频层 可一次添加多个视频，重启后自动恢复；开启「随机切换」后，每播完一首歌会换一个视频。",
++    "mobileGuidePhoneTitle": "手机专属功能",
++    "mobileGuidePhoneDesc": "在 设置 → 播放控制 →「手机（Android）」：睡眠定时器、播放速度、拔出耳机自动暂停、摇一摇切歌、显示时间与电量。",
++    "mobileGuideDiagTitle": "遇到问题",
++    "mobileGuideDiagDesc": "点设置标题栏的「诊断」生成报告（Node 状态、后端日志、接口探测、媒体会话），复制后连同问题描述发到 GitHub Issues，或直接发给提供者。",
++    "mobileLinks": "项目与反馈",
++    "mobileIssues": "问题反馈",
++    "mobileIssuesAction": "GitHub Issues",
++    "mobileReleases": "下载新版本",
++    "mobileReleasesAction": "GitHub Releases",
++    "mobileUpstream": "上游项目",
++    "mobileUpstreamAction": "chthollyphile/folia-major",
++    "mobileLicense": "开源许可",
++    "mobileLicenseAction": "AGPL-3.0",
++    "mobileDevice": "设备",
++    "mobileBuildNotice": "非官方安卓移植：Folia-mobile 是 Folia 的社区安卓封装，与 Folia 原作者（chthollyphile）无隶属或背书关系，也不属于 Folia 官方发布。应用内的在线音源调用各平台公开接口，仅供个人学习研究，本应用不分发任何音乐内容。",
++    "mobileUpdate": "检查更新",
++    "mobileUpdateCheck": "检查",
++    "mobileUpdateChecking": "检查中…",
++    "mobileUpdateLatest": "已是最新版本",
++    "mobileUpdateFound": "发现新版本 {{version}}",
++    "mobileUpdateError": "检查失败，可能无法连接 GitHub；可到下方 Releases 手动查看",
++    "mobileUpdateDownload": "下载新版本",
+     "majorUpdateLabel": "{{codename}} Update · 重大更新",
+     "servicePackLabel": "{{codename}} Update SP{{servicePack}} · 重大更新",
+     "ponder": "思索帮助页",
+@@ -4733,6 +4764,19 @@ export default {
      "videoLayerPickFile": "选择视频",
      "videoLayerRegrant": "重新授权访问",
      "videoLayerClearFile": "清除本地视频",
@@ -1893,7 +2333,7 @@ index ed719072..f3378560 100644
      "videoLayerPickFailed": "无法打开该视频",
      "videoLayerUrl": "视频 URL",
      "videoLayerUrlDesc": "未选择本地视频时使用。",
-@@ -4760,6 +4773,20 @@ export default {
+@@ -4760,6 +4804,20 @@ export default {
      "neteaseScrobbleSignInHint": "需要先登录网易云音乐账号。",
      "queueDefaultBehavior": "加入队列的默认位置",
      "settingsHeadingPlaybackBehavior": "播放行为",
