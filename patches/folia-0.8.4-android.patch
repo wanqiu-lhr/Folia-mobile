@@ -137,6 +137,61 @@ index 718d6862..0ea8f02b 100644
          ...(canOpenPlaylistPickerFor(song)
              ? [{ id: 'save-to-playlist', label: t('playlist.saveToPlaylist'), icon: Star, run: () => openAddSongsToPlaylist([song]) }]
              : []),
+diff --git a/src/components/app/playback/bridges/usePlaybackAudioBridge.ts b/src/components/app/playback/bridges/usePlaybackAudioBridge.ts
+index 32cf88ce..01a66ea1 100644
+--- a/src/components/app/playback/bridges/usePlaybackAudioBridge.ts
++++ b/src/components/app/playback/bridges/usePlaybackAudioBridge.ts
+@@ -19,6 +19,7 @@ import { createBalancePlay } from '../../../../services/volumeBalance/balancePla
+ import { onBalanceRecord } from '../../../../services/volumeBalance/balanceRecords';
+ import { sayStatusResult } from '../../../../stores/useStatusMessageStore';
+ import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore';
++import { usePlaybackSpeedStore } from '../../../../stores/usePlaybackSpeedStore';
+ import { setPlayerState, setReplayGainAppliedDb, setReplayGainEstimated } from '../../../../stores/usePlaybackStore';
+ import { useTranslation } from 'react-i18next';
+ import { usePlaybackStore } from '../../../../stores/usePlaybackStore';
+@@ -79,6 +80,42 @@ export function usePlaybackAudioBridge({
+     const currentSong = usePlaybackStore(state => state.currentSong);
+     const replayGainMode = usePlaybackStore(state => state.replayGainMode);
+     const enableMediaCache = useAudioSettingsStore(state => state.enableMediaCache);
++    const playbackSpeed = usePlaybackSpeedStore(state => state.playbackSpeed);
++
++    // Folia Android: the playback speed chosen in Settings -> Playback -> Phone (Android). The audio
++    // element keeps `defaultPlaybackRate` across source changes, so the next song starts at the same
++    // speed; the live element is updated immediately too, and a `ratechange` that would drop it back
++    // (e.g. an automix tempo bend restoring 1x) is corrected while a non-1x speed is selected.
++    useEffect(() => {
++        const audio = audioRef.current;
++        if (!audio) return undefined;
++        let applying = false;
++        const apply = () => {
++            try {
++                audio.defaultPlaybackRate = playbackSpeed;
++                if (audio.playbackRate !== playbackSpeed) {
++                    applying = true;
++                    audio.playbackRate = playbackSpeed;
++                    applying = false;
++                }
++            } catch { applying = false; }
++        };
++        const onRateChange = () => {
++            if (applying) return;
++            if (playbackSpeed !== 1 && audio.playbackRate !== playbackSpeed) apply();
++        };
++        apply();
++        audio.addEventListener('loadstart', apply);
++        audio.addEventListener('loadedmetadata', apply);
++        audio.addEventListener('play', apply);
++        audio.addEventListener('ratechange', onRateChange);
++        return () => {
++            audio.removeEventListener('loadstart', apply);
++            audio.removeEventListener('loadedmetadata', apply);
++            audio.removeEventListener('play', apply);
++            audio.removeEventListener('ratechange', onRateChange);
++        };
++    }, [audioRef, playbackSpeed]);
+ 
+     const previousAudioSrcRef = useRef<string | null>(null);
+     const replayGainLogSignatureRef = useRef<string | null>(null);
 diff --git a/src/components/app/search/SearchWorkspace.tsx b/src/components/app/search/SearchWorkspace.tsx
 index 36214226..7bc7eeb0 100644
 --- a/src/components/app/search/SearchWorkspace.tsx
@@ -794,14 +849,15 @@ index 48caf126..f1f7ce05 100644
      );
  };
 diff --git a/src/components/modal/settings/pages/PlaybackPage.tsx b/src/components/modal/settings/pages/PlaybackPage.tsx
-index c696654e..1ad2a4c7 100644
+index c696654e..ec6fc57a 100644
 --- a/src/components/modal/settings/pages/PlaybackPage.tsx
 +++ b/src/components/modal/settings/pages/PlaybackPage.tsx
-@@ -7,9 +7,10 @@ import { transitionCapabilities } from '../../../../services/automix/stems';
+@@ -7,9 +7,11 @@ import { transitionCapabilities } from '../../../../services/automix/stems';
  import { announceTransition, type TransitionRenderer } from '../../../../services/automix/transitionCue';
  import { canAnalyseTracks } from '../../../../services/automix/transitionStrategy';
  import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore';
 +import { useSleepTimerStore } from '../../../../stores/useSleepTimerStore';
++import { PLAYBACK_SPEED_OPTIONS, usePlaybackSpeedStore } from '../../../../stores/usePlaybackSpeedStore';
  import { useAutomixSettingsStore } from '../../../../stores/useAutomixSettingsStore';
  import { useDesktopSettingsStore } from '../../../../stores/useDesktopSettingsStore';
 -import { runsOnWindows } from '../../../../utils/platform';
@@ -809,7 +865,7 @@ index c696654e..1ad2a4c7 100644
  import { Button, Chips, Group, Reveal, Row, Segmented, Slider, Status, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
  import AudioOutputDeviceRow from './AudioOutputDeviceRow';
  import HifiSettings, { HIFI_OPTIONS } from './hifi/HifiSettings';
-@@ -23,6 +24,9 @@ import { useSettingsPage } from './settingsPageContext';
+@@ -23,6 +25,9 @@ import { useSettingsPage } from './settingsPageContext';
  const TRANSITION: SettingsGroupDef = { id: 'transitionSettings', titleKey: 'options.transitionSettings' };
  const SOUND: SettingsGroupDef = { id: 'audioOutputSettings', titleKey: 'options.settingsHeadingSound' };
  const BEHAVIOR: SettingsGroupDef = { id: 'queueSettings', titleKey: 'options.settingsHeadingPlaybackBehavior' };
@@ -819,7 +875,7 @@ index c696654e..1ad2a4c7 100644
  
  const O = {
      transition: option(TRANSITION, 'transitionEnable', 'options.transitionEnable'),
-@@ -44,7 +48,91 @@ const O = {
+@@ -44,7 +49,93 @@ const O = {
      voiceInputPause: option(BEHAVIOR, 'voiceInputPause', 'options.voiceInputPause', { electronOnly: true, available: () => runsOnWindows() }),
  };
  
@@ -829,6 +885,8 @@ index c696654e..1ad2a4c7 100644
 +    sleepTimerDuration: option(PHONE, 'androidSleepTimerDuration', 'options.androidSleepTimerDuration', { available: () => isAndroidApp() }),
 +    unplugPause: option(PHONE, 'androidUnplugPause', 'options.androidUnplugPause', { available: () => isAndroidApp() }),
 +    shakeSkip: option(PHONE, 'androidShakeSkip', 'options.androidShakeSkip', { available: () => isAndroidApp() }),
++    playbackSpeed: option(PHONE, 'androidPlaybackSpeed', 'options.androidPlaybackSpeed', { available: () => isAndroidApp() }),
++    statusOverlay: option(PHONE, 'androidStatusOverlay', 'options.androidStatusOverlay', { available: () => isAndroidApp() }),
 +};
 +
 +export const OPTIONS: SettingsOptionDef[] = [...HIFI_OPTIONS, ...Object.values(O), ...Object.values(P)];
@@ -912,16 +970,19 @@ index c696654e..1ad2a4c7 100644
  
  /**
   * The pass an animation chip plays when it is switched on: a ten-second blend at 120 BPM, addressed
-@@ -91,6 +179,8 @@ const PlaybackPage: React.FC = () => {
+@@ -91,6 +182,11 @@ const PlaybackPage: React.FC = () => {
      })));
      const preventSleep = useDesktopSettingsStore(state => state.preventDisplaySleepDuringPlayback);
      const setPreventSleep = useDesktopSettingsStore(state => state.handleTogglePreventDisplaySleepDuringPlayback);
 +    const [unplugPause, setUnplugPause] = useAndroidSwitch('auto_pause_unplug', true);
 +    const [shakeSkip, setShakeSkip] = useAndroidSwitch('shake_skip', false);
++    const [statusOverlay, setStatusOverlay] = useAndroidSwitch('status_overlay', false);
++    const playbackSpeed = usePlaybackSpeedStore(state => state.playbackSpeed);
++    const setPlaybackSpeed = usePlaybackSpeedStore(state => state.handleSetPlaybackSpeed);
  
      // Asked on every render, not kept: whether the models are on disk can change while the page is
      // open, and the subscription below only makes the page render again when it does.
-@@ -251,6 +341,18 @@ const PlaybackPage: React.FC = () => {
+@@ -251,6 +347,31 @@ const PlaybackPage: React.FC = () => {
                      </Row>
                  )}
              </Group>
@@ -929,11 +990,24 @@ index c696654e..1ad2a4c7 100644
 +            {isAndroidApp() && (
 +                <Group def={PHONE}>
 +                    <AndroidSleepTimerRows />
++                    <Row option={P.playbackSpeed} hint={t('options.androidPlaybackSpeedDesc')}>
++                        <Chips
++                            items={PLAYBACK_SPEED_OPTIONS.map(speed => ({
++                                id: `androidSpeed-${speed}`,
++                                label: `${speed}×`,
++                                checked: playbackSpeed === speed,
++                                onChange: () => setPlaybackSpeed(speed),
++                            }))}
++                        />
++                    </Row>
 +                    <Row option={P.unplugPause} hint={t('options.androidUnplugPauseDesc')}>
 +                        <Toggle checked={unplugPause} onChange={setUnplugPause} />
 +                    </Row>
 +                    <Row option={P.shakeSkip} hint={t('options.androidShakeSkipDesc')}>
 +                        <Toggle checked={shakeSkip} onChange={setShakeSkip} />
++                    </Row>
++                    <Row option={P.statusOverlay} hint={t('options.androidStatusOverlayDesc')}>
++                        <Toggle checked={statusOverlay} onChange={setStatusOverlay} />
 +                    </Row>
 +                </Group>
 +            )}
@@ -1263,7 +1337,7 @@ index 651e9348..30923dde 100644
  const BUTTON_VARIANT_CLASS = {
      fill: 'bg-[var(--st-fill)] text-[color:var(--st-t1)] enabled:hover:bg-[var(--st-fill2)]',
 diff --git a/src/components/visualizer/videoLayer/VideoLayer.tsx b/src/components/visualizer/videoLayer/VideoLayer.tsx
-index 4d7bec8e..276aa98f 100644
+index 4d7bec8e..fe03a858 100644
 --- a/src/components/visualizer/videoLayer/VideoLayer.tsx
 +++ b/src/components/visualizer/videoLayer/VideoLayer.tsx
 @@ -1,4 +1,4 @@
@@ -1272,22 +1346,24 @@ index 4d7bec8e..276aa98f 100644
  import { useShallow } from 'zustand/react/shallow';
  import { PlayerState } from '../../../types';
  import { currentTime } from '../../../stores/motionSignals';
-@@ -10,31 +10,62 @@ import { ensureVideoLayerFileRestored, useVideoLayerSettingsStore } from '../../
+@@ -10,31 +10,68 @@ import { ensureVideoLayerFileRestored, useVideoLayerSettingsStore } from '../../
  // playback without any per-frame React work: play/pause follows the player state, a jump in the
  // playback clock (seek, song change) re-aligns it, and slow drift is corrected every few seconds.
  // The video position is the song position modulo the video length, so a short loop keeps cycling.
 +//
-+// Folia Android: when several videos are saved in the video library, a random-switch timer changes
-+// to another saved video every 45–90 seconds while music is playing; a new video fades in over the
-+// old one (the old element stays as a fading ghost for ~650ms).
++// Folia Android: when several videos are saved in the video library, the shuffle switches to another
++// saved video once after each song finishes (when the next song starts, or the same song restarts in
++// loop-one); a new video fades in over the old one (the old element stays as a fading ghost for ~650ms).
  
  const DRIFT_CHECK_MS = 2000;
  const DRIFT_TOLERANCE_SEC = 0.35;
  // A clock step bigger than this between two ticks is a seek or a song change, not playback.
  const CLOCK_JUMP_SEC = 1;
-+/** Random video switch interval while playing (inclusive min, exclusive max). */
-+const RANDOM_SWITCH_MIN_MS = 45_000;
-+const RANDOM_SWITCH_MAX_MS = 90_000;
++/** A clock jump from at least this far in back to nearly the start is a song restart (loop-one / replay). */
++const SONG_RESTART_MIN_SEC = 5;
++const SONG_RESTART_MAX_SEC = 1.5;
++/** Two signals announce one song finish (song change and the clock wrapping); only the first switches. */
++const SONG_FINISH_SWITCH_COOLDOWN_MS = 1200;
  
  interface VideoLayerProps {
      /** The shell's pause signal (window hidden etc.); the video stops even while music plays. */
@@ -1311,6 +1387,10 @@ index 4d7bec8e..276aa98f 100644
 -    const { enabled, url, opacity, fit, localFileUrl } = useVideoLayerSettingsStore(useShallow(state => ({
 +    const sourceRef = useRef<string | null>(null);
 +    const mountedRef = useRef(true);
++    // Shuffle bookkeeping that survives effect re-runs (paused toggling, a switch that changes source).
++    const shuffleRef = useRef({ initialized: false, lastSong: null as ReturnType<typeof selectDisplaySong>, lastSwitchAt: 0, pending: false });
++    // Lets the clock handler (bound per source) tell the shuffle a song restarted.
++    const shuffleSongRestartRef = useRef<(() => void) | null>(null);
 +    const [ghost, setGhost] = useState<GhostLayer | null>(null);
 +    const { enabled, url, opacity, fit, localFileUrl, randomVideoEnabled, libraryCount, switchToRandomVideo } = useVideoLayerSettingsStore(useShallow(state => ({
          enabled: state.videoLayerEnabled,
@@ -1336,7 +1416,7 @@ index 4d7bec8e..276aa98f 100644
  
      useEffect(() => {
          ensureVideoLayerFileRestored();
-@@ -42,7 +73,7 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+@@ -42,7 +79,7 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
  
      useEffect(() => {
          const video = videoRef.current;
@@ -1345,7 +1425,18 @@ index 4d7bec8e..276aa98f 100644
  
          const align = () => {
              // Held still while music plays (the shell's pause): the clock runs on, so following it would
-@@ -83,9 +114,60 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+@@ -72,6 +109,10 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+         });
+         let lastClock = currentTime.get();
+         const unsubscribeClock = currentTime.on('change', (value) => {
++            // Loop-one / a replay: the same song went from its end back to the start, i.e. it finished.
++            if (lastClock >= SONG_RESTART_MIN_SEC && value <= SONG_RESTART_MAX_SEC) {
++                try { shuffleSongRestartRef.current?.(); } catch { /* ignore */ }
++            }
+             if (Math.abs(value - lastClock) > CLOCK_JUMP_SEC) align();
+             lastClock = value;
+         });
+@@ -83,9 +124,99 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
              unsubscribeStore();
              video.removeEventListener('loadedmetadata', onMetadata);
              video.pause();
@@ -1386,27 +1477,66 @@ index 4d7bec8e..276aa98f 100644
 +        return () => ghostVideo.removeEventListener('loadedmetadata', sync);
 +    }, [ghost]);
 +
-+    // Random switching: while the layer is on, music is playing and at least two videos are saved,
-+    // pick another saved video at a random interval (45–90 s). Pausing or hiding stops the timer.
++    // Shuffle: with the switch on and at least two videos saved, the video changes once after each
++    // song finishes — when the next song takes over, or when the same song restarts (loop-one / replay).
++    // The first song after launch keeps the video that was chosen. A finish while the window is hidden
++    // is carried out when the window comes back; the switch waits until playback is running again.
 +    useEffect(() => {
-+        if (!active || !randomVideoEnabled || libraryCount < 2 || paused) return;
-+        let timer = 0;
-+        const schedule = () => {
-+            const delay = RANDOM_SWITCH_MIN_MS + Math.random() * (RANDOM_SWITCH_MAX_MS - RANDOM_SWITCH_MIN_MS);
-+            timer = window.setTimeout(() => {
-+                const playing = selectDisplayPlayerState(usePlaybackStore.getState()) === PlayerState.PLAYING;
-+                if (playing && !pausedRef.current) void switchToRandomVideo();
-+                schedule();
-+            }, delay);
++        if (!active || !randomVideoEnabled || libraryCount < 2) {
++            // Re-enabling later starts again from whatever song is playing then (no instant switch).
++            shuffleRef.current.initialized = false;
++            shuffleRef.current.pending = false;
++            shuffleSongRestartRef.current = null;
++            return undefined;
++        }
++        const shuffle = shuffleRef.current;
++        if (!shuffle.initialized) {
++            shuffle.initialized = true;
++            shuffle.lastSong = selectDisplaySong(usePlaybackStore.getState());
++            shuffle.pending = false;
++        }
++
++        const tryPending = () => {
++            if (!shuffle.pending || pausedRef.current) return;
++            if (selectDisplayPlayerState(usePlaybackStore.getState()) !== PlayerState.PLAYING) return;
++            if (Date.now() - shuffle.lastSwitchAt < SONG_FINISH_SWITCH_COOLDOWN_MS) {
++                shuffle.pending = false;
++                return;
++            }
++            shuffle.pending = false;
++            shuffle.lastSwitchAt = Date.now();
++            void switchToRandomVideo();
 +        };
-+        schedule();
-+        return () => window.clearTimeout(timer);
++        // Called when a song has finished (song change or clock restart). Both signals for one finish
++        // arrive within a moment of each other; the cooldown makes sure only one video switch happens.
++        const onSongFinished = () => {
++            if (Date.now() - shuffle.lastSwitchAt < SONG_FINISH_SWITCH_COOLDOWN_MS) return;
++            shuffle.pending = true;
++            tryPending();
++        };
++        shuffleSongRestartRef.current = onSongFinished;
++
++        const unsubscribe = usePlaybackStore.subscribe((state) => {
++            const song = selectDisplaySong(state);
++            if (song !== shuffle.lastSong) {
++                const hadPreviousSong = Boolean(shuffle.lastSong);
++                shuffle.lastSong = song;
++                // Only a song replacing an earlier one is a finish; the first song after launch is not.
++                if (hadPreviousSong && song) onSongFinished();
++            }
++            tryPending();
++        });
++        tryPending(); // a finish deferred while the window was hidden switches on resume
++        return () => {
++            unsubscribe();
++            if (shuffleSongRestartRef.current === onSongFinished) shuffleSongRestartRef.current = null;
++        };
 +    }, [active, randomVideoEnabled, libraryCount, paused, switchToRandomVideo]);
 +
      // The shell's pause flag changes without touching the source; only play/pause needs to follow.
      useEffect(() => {
          const video = videoRef.current;
-@@ -101,18 +183,33 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+@@ -101,18 +232,33 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
      if (!active || !source) return null;
  
      return (
@@ -1594,7 +1724,7 @@ index 32013248..85bb52b5 100644
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
 diff --git a/src/i18n/locales/en.ts b/src/i18n/locales/en.ts
-index 3e99f4c0..44c6c089 100644
+index 3e99f4c0..73d214bc 100644
 --- a/src/i18n/locales/en.ts
 +++ b/src/i18n/locales/en.ts
 @@ -4732,6 +4732,19 @@ export default {
@@ -1613,11 +1743,11 @@ index 3e99f4c0..44c6c089 100644
 +    "videoLayerUseFile": "Use this video",
 +    "videoLayerRemoveFile": "Remove this video",
 +    "videoLayerRandom": "Shuffle videos",
-+    "videoLayerRandomDesc": "While playing, switch to a random saved video every 45–90 seconds (needs at least 2 saved videos).",
++    "videoLayerRandomDesc": "After each song finishes, switch to a random saved video (needs at least 2 saved videos).",
      "videoLayerPickFailed": "Could not open the video",
      "videoLayerUrl": "Video URL",
      "videoLayerUrlDesc": "Used when no local video is chosen.",
-@@ -4759,6 +4772,16 @@ export default {
+@@ -4759,6 +4772,20 @@ export default {
      "neteaseScrobbleSignInHint": "Sign in to NetEase Cloud Music to use this.",
      "queueDefaultBehavior": "Default position when adding to queue",
      "settingsHeadingPlaybackBehavior": "Playback behavior",
@@ -1631,11 +1761,15 @@ index 3e99f4c0..44c6c089 100644
 +    "androidUnplugPauseDesc": "Pause playback when wired headphones are unplugged or Bluetooth audio disconnects, so the music does not switch to the speaker.",
 +    "androidShakeSkip": "Shake to skip",
 +    "androidShakeSkipDesc": "Shake the phone to play the next track (while the screen is on).",
++    "androidPlaybackSpeed": "Playback speed",
++    "androidPlaybackSpeedDesc": "0.5×–2×, kept across songs; the pitch stays the same.",
++    "androidStatusOverlay": "Show time and battery",
++    "androidStatusOverlayDesc": "Show the clock and battery level in the bottom-right corner while in immersive full screen.",
      "queueAppendLabel": "Append to end",
      "queueNextLabel": "Append to next",
      "newVersionFound": "New version found v{{version}}",
 diff --git a/src/i18n/locales/in.ts b/src/i18n/locales/in.ts
-index 2b8c418e..de3eed58 100644
+index 2b8c418e..99d7f4b9 100644
 --- a/src/i18n/locales/in.ts
 +++ b/src/i18n/locales/in.ts
 @@ -4732,6 +4732,19 @@ export default {
@@ -1654,11 +1788,11 @@ index 2b8c418e..de3eed58 100644
 +    "videoLayerUseFile": "Use this video",
 +    "videoLayerRemoveFile": "Remove this video",
 +    "videoLayerRandom": "Shuffle videos",
-+    "videoLayerRandomDesc": "While playing, switch to a random saved video every 45–90 seconds (needs at least 2 saved videos).",
++    "videoLayerRandomDesc": "After each song finishes, switch to a random saved video (needs at least 2 saved videos).",
      "videoLayerPickFailed": "Tidak dapat membuka video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dipakai saat tidak ada video lokal yang dipilih.",
-@@ -4759,6 +4772,16 @@ export default {
+@@ -4759,6 +4772,20 @@ export default {
      "neteaseScrobbleSignInHint": "Masuk ke NetEase Cloud Music untuk memakai ini.",
      "queueDefaultBehavior": "Posisi default saat menambahkan ke antrean",
      "settingsHeadingPlaybackBehavior": "Perilaku pemutaran",
@@ -1672,11 +1806,15 @@ index 2b8c418e..de3eed58 100644
 +    "androidUnplugPauseDesc": "Pause playback when wired headphones are unplugged or Bluetooth audio disconnects, so the music does not switch to the speaker.",
 +    "androidShakeSkip": "Shake to skip",
 +    "androidShakeSkipDesc": "Shake the phone to play the next track (while the screen is on).",
++    "androidPlaybackSpeed": "Playback speed",
++    "androidPlaybackSpeedDesc": "0.5×–2×, kept across songs; the pitch stays the same.",
++    "androidStatusOverlay": "Show time and battery",
++    "androidStatusOverlayDesc": "Show the clock and battery level in the bottom-right corner while in immersive full screen.",
      "queueAppendLabel": "Tambahkan ke akhir",
      "queueNextLabel": "Tambahkan ke berikutnya",
      "newVersionFound": "Versi baru ditemukan v{{version}}",
 diff --git a/src/i18n/locales/vi.ts b/src/i18n/locales/vi.ts
-index 820e7a17..b6274341 100644
+index 820e7a17..2caa6cf5 100644
 --- a/src/i18n/locales/vi.ts
 +++ b/src/i18n/locales/vi.ts
 @@ -4732,6 +4732,19 @@ export default {
@@ -1695,11 +1833,11 @@ index 820e7a17..b6274341 100644
 +    "videoLayerUseFile": "Use this video",
 +    "videoLayerRemoveFile": "Remove this video",
 +    "videoLayerRandom": "Shuffle videos",
-+    "videoLayerRandomDesc": "While playing, switch to a random saved video every 45–90 seconds (needs at least 2 saved videos).",
++    "videoLayerRandomDesc": "After each song finishes, switch to a random saved video (needs at least 2 saved videos).",
      "videoLayerPickFailed": "Không thể mở video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dùng khi chưa chọn video nội bộ.",
-@@ -4759,6 +4772,16 @@ export default {
+@@ -4759,6 +4772,20 @@ export default {
      "neteaseScrobbleSignInHint": "Đăng nhập NetEase Cloud Music để sử dụng.",
      "queueDefaultBehavior": "Vị trí mặc định khi thêm vào hàng đợi",
      "settingsHeadingPlaybackBehavior": "Hành vi phát lại",
@@ -1713,11 +1851,15 @@ index 820e7a17..b6274341 100644
 +    "androidUnplugPauseDesc": "Pause playback when wired headphones are unplugged or Bluetooth audio disconnects, so the music does not switch to the speaker.",
 +    "androidShakeSkip": "Shake to skip",
 +    "androidShakeSkipDesc": "Shake the phone to play the next track (while the screen is on).",
++    "androidPlaybackSpeed": "Playback speed",
++    "androidPlaybackSpeedDesc": "0.5×–2×, kept across songs; the pitch stays the same.",
++    "androidStatusOverlay": "Show time and battery",
++    "androidStatusOverlayDesc": "Show the clock and battery level in the bottom-right corner while in immersive full screen.",
      "queueAppendLabel": "Thêm vào cuối",
      "queueNextLabel": "Phát kế tiếp",
      "newVersionFound": "Phát hiện phiên bản mới v{{version}}",
 diff --git a/src/i18n/locales/zh-CN.ts b/src/i18n/locales/zh-CN.ts
-index ed719072..dadd7d69 100644
+index ed719072..f3378560 100644
 --- a/src/i18n/locales/zh-CN.ts
 +++ b/src/i18n/locales/zh-CN.ts
 @@ -4733,6 +4733,19 @@ export default {
@@ -1736,11 +1878,11 @@ index ed719072..dadd7d69 100644
 +    "videoLayerUseFile": "设为当前视频",
 +    "videoLayerRemoveFile": "删除该视频",
 +    "videoLayerRandom": "随机切换",
-+    "videoLayerRandomDesc": "播放时约每 45–90 秒随机换一个已保存的视频（至少保存 2 个后可用）。",
++    "videoLayerRandomDesc": "每播完一首歌后，随机换一个已保存的视频（至少保存 2 个后可用）。",
      "videoLayerPickFailed": "无法打开该视频",
      "videoLayerUrl": "视频 URL",
      "videoLayerUrlDesc": "未选择本地视频时使用。",
-@@ -4760,6 +4773,16 @@ export default {
+@@ -4760,6 +4773,20 @@ export default {
      "neteaseScrobbleSignInHint": "需要先登录网易云音乐账号。",
      "queueDefaultBehavior": "加入队列的默认位置",
      "settingsHeadingPlaybackBehavior": "播放行为",
@@ -1754,6 +1896,10 @@ index ed719072..dadd7d69 100644
 +    "androidUnplugPauseDesc": "拔出耳机或断开蓝牙音频时自动暂停播放，避免外放。",
 +    "androidShakeSkip": "摇一摇切歌",
 +    "androidShakeSkipDesc": "晃动手机切换到下一首（亮屏时可用）。",
++    "androidPlaybackSpeed": "播放速度",
++    "androidPlaybackSpeedDesc": "0.5×–2×，切换歌曲后保持；改变速度会保持音调不变。",
++    "androidStatusOverlay": "显示时间与电量",
++    "androidStatusOverlayDesc": "在屏幕右下角显示当前时间与电量，方便沉浸全屏时查看。",
      "queueAppendLabel": "追加到末尾",
      "queueNextLabel": "追加到下一首",
      "newVersionFound": "发现新版本 v{{version}}",
@@ -2450,6 +2596,60 @@ index 00000000..aedcac90
 +export const deleteVideoLayerVideo = async (id: string): Promise<void> => {
 +    await appDatabase.video_layer_videos.delete(id);
 +};
+diff --git a/src/stores/usePlaybackSpeedStore.ts b/src/stores/usePlaybackSpeedStore.ts
+new file mode 100644
+index 00000000..5263610b
+--- /dev/null
++++ b/src/stores/usePlaybackSpeedStore.ts
+@@ -0,0 +1,48 @@
++// src/stores/usePlaybackSpeedStore.ts
++// Folia Android: the chosen playback speed (pitch stays natural; the browser's preservesPitch default).
++// One global setting for every song — the audio element's defaultPlaybackRate carries it across
++// source changes, and usePlaybackAudioBridge applies it to the live element as well.
++
++import { create } from 'zustand';
++
++export const PLAYBACK_SPEED_STORAGE_KEY = 'playback_speed';
++
++/** The speeds the settings row offers, slowest first. */
++export const PLAYBACK_SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
++
++export const PLAYBACK_SPEED_MIN = 0.5;
++export const PLAYBACK_SPEED_MAX = 2;
++
++const clampSpeed = (value: number): number => {
++    if (!Number.isFinite(value)) return 1;
++    const clamped = Math.min(PLAYBACK_SPEED_MAX, Math.max(PLAYBACK_SPEED_MIN, value));
++    return Math.round(clamped * 100) / 100;
++};
++
++const readStoredSpeed = (): number => {
++    if (typeof window === 'undefined') return 1;
++    try {
++        const saved = Number(localStorage.getItem(PLAYBACK_SPEED_STORAGE_KEY));
++        return Number.isFinite(saved) && saved > 0 ? clampSpeed(saved) : 1;
++    } catch {
++        return 1;
++    }
++};
++
++export type PlaybackSpeedState = {
++    playbackSpeed: number;
++    handleSetPlaybackSpeed: (speed: number) => void;
++};
++
++export const usePlaybackSpeedStore = create<PlaybackSpeedState>((set) => ({
++    playbackSpeed: readStoredSpeed(),
++    handleSetPlaybackSpeed: (speed) => {
++        const next = clampSpeed(speed);
++        try {
++            localStorage.setItem(PLAYBACK_SPEED_STORAGE_KEY, String(next));
++        } catch {
++            /* ignore */
++        }
++        set({ playbackSpeed: next });
++    },
++}));
 diff --git a/src/stores/useVideoLayerSettingsStore.ts b/src/stores/useVideoLayerSettingsStore.ts
 index 75402ba7..23f218f1 100644
 --- a/src/stores/useVideoLayerSettingsStore.ts

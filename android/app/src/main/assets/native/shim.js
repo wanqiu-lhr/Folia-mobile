@@ -1157,3 +1157,79 @@
     }, true);
   } catch (e) {}
 })();
+
+
+/* ---------------------------------------------------------------------------
+ * Status pill (0.8.4-android.24): an optional clock + battery readout pinned to
+ * the bottom-right corner, for the status bar the app hides in immersive mode.
+ * Off by default; toggled in Settings -> Playback -> Phone (Android) through
+ * the pref "status_overlay", which setPref announces as a "folia-pref" event.
+ * ------------------------------------------------------------------------- */
+(function () {
+  'use strict';
+  var bridge = window.FoliaAndroid;
+  if (!bridge || typeof bridge.getPref !== 'function') return;
+  var el = null;
+  var timer = null;
+
+  function prefOn() {
+    try { return bridge.getPref('status_overlay') === '1'; } catch (e) { return false; }
+  }
+
+  function batteryText() {
+    var pct = -1;
+    try { if (typeof bridge.getBattery === 'function') pct = bridge.getBattery(); } catch (e) { pct = -1; }
+    return (typeof pct === 'number' && pct >= 0) ? ' \u00b7 ' + Math.min(100, Math.round(pct)) + '%' : '';
+  }
+
+  function nowText() {
+    var d = new Date();
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+
+  function render() {
+    if (!el) return;
+    try { el.textContent = nowText() + batteryText(); } catch (e) {}
+  }
+
+  function ensure() {
+    if (el && el.parentNode) return el;
+    el = document.createElement('div');
+    el.id = '__foliaStatus';
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = [
+      'position:fixed', 'right:10px', 'bottom:8px', 'z-index:2147483000',
+      'pointer-events:none', 'user-select:none', '-webkit-user-select:none',
+      'padding:2px 9px', 'border-radius:999px', 'background:rgba(0,0,0,0.42)',
+      'color:rgba(255,255,255,0.92)', 'font:500 11px/16px system-ui,-apple-system,sans-serif',
+      'letter-spacing:0.02em', 'font-variant-numeric:tabular-nums',
+      'text-shadow:0 1px 2px rgba(0,0,0,0.5)'
+    ].join(';');
+    (document.body || document.documentElement).appendChild(el);
+    return el;
+  }
+
+  function apply() {
+    if (prefOn()) {
+      ensure();
+      render();
+      if (!timer) timer = setInterval(render, 10000);
+    } else {
+      if (timer) { clearInterval(timer); timer = null; }
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+      el = null;
+    }
+  }
+
+  window.addEventListener('folia-pref', function (e) {
+    try {
+      if (e && e.detail && e.detail.key === 'status_overlay') apply();
+    } catch (err) {}
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', apply, { once: true });
+  } else {
+    apply();
+  }
+})();

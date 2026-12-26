@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.ContentValues;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -45,7 +46,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FoliaMain";
-    public static final String VERSION = "0.8.4-android.23";
+    public static final String VERSION = "0.8.4-android.24";
 
     private WebView webView;
     private AppServer server;
@@ -435,7 +436,27 @@ public class MainActivity extends Activity {
                 if ("shake_skip".equals(key)) {
                     activity.runOnUiThread(() -> activity.applyShakeSetting());
                 }
+                if ("status_overlay".equals(key)) {
+                    // The clock/battery pill lives in shim.js; tell it to show or hide right away.
+                    final String flag = "1".equals(value) ? "1" : "0";
+                    activity.evalJs("window.dispatchEvent(new CustomEvent('folia-pref',{detail:{key:'status_overlay',value:'" + flag + "'}}));");
+                }
             } catch (Exception ignored) {}
+        }
+
+        /** Battery charge in percent (0-100), or -1 when it cannot be read. Sticky broadcast, no receiver kept. */
+        @JavascriptInterface
+        public int getBattery() {
+            try {
+                Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (battery == null) return -1;
+                int level = battery.getIntExtra("level", -1);
+                int scale = battery.getIntExtra("scale", -1);
+                if (level < 0 || scale <= 0) return -1;
+                return Math.round(level * 100f / scale);
+            } catch (Exception e) {
+                return -1;
+            }
         }
 
         @JavascriptInterface
