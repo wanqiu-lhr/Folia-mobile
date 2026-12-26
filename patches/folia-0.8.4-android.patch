@@ -177,10 +177,31 @@ index ac2104e6..efe400a2 100644
  export const OPEN_HOTKEY_INDEX = buildOpenHotkeyIndex(ALL_COMMAND_PALETTE_COMMANDS);
  
 diff --git a/src/components/modal/SettingsModal.tsx b/src/components/modal/SettingsModal.tsx
-index 7bb715bb..9ae33fbd 100644
+index 7bb715bb..f857ae5e 100644
 --- a/src/components/modal/SettingsModal.tsx
 +++ b/src/components/modal/SettingsModal.tsx
-@@ -1206,7 +1206,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+@@ -41,7 +41,7 @@ import { buildSettingsSearchEntries, searchSettings, type SettingsSearchEntry }
+ import { buildLyricStyleWindowEntries } from './settings/navigation/lyricStyleWindowSearch';
+ import { isSettingsSectionSubview, resolveInitialSettingsSection, sectionForSettingsSubview, writeLastSettingsSection } from './settings/navigation/settingsLastSection';
+ import { useSettingsLanding, type SettingsLandingTarget } from './settings/navigation/useSettingsLanding';
+-import { runsOnWindows } from '../../utils/platform';
++import { isAndroidApp, runsOnWindows } from '../../utils/platform';
+ import { openOutsideLink } from '../../utils/system/outsideLink';
+ import { useMediaQuery } from '../../hooks/useMediaQuery';
+ import { useSettingsScrollSpy } from '../../hooks/useSettingsScrollSpy';
+@@ -335,7 +335,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+     const contentScrollRef = useRef<HTMLDivElement>(null);
+     // Matches the md: split of the window: under it the categories go into the drawer the menu
+     // button opens, and only that bar (menu button + search) stays on top.
+-    const isWideSettingsLayout = useMediaQuery('(min-width: 768px)');
++    // Android phones are touch-first with a short landscape viewport: even at 768px+ CSS width the
++    // side column would squeeze the options into ~230px columns, so they always get the compact top
++    // bar (menu button + search + close) and the full width for the two-column option layout.
++    const isWideSettingsLayout = useMediaQuery('(min-width: 768px)') && !isAndroidApp();
+     const settingsAnchorStore = useSettingsAnchorStore();
+     const settingsAnchors = useSettingsAnchorList(settingsAnchorStore);
+ 
+@@ -1206,7 +1209,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
              transition={shellTransition}
              data-folia-keyboard-window="true"
              data-ponder-page-scope={activeTab === 'help' ? 'help-page' : 'settings-page'}
@@ -189,25 +210,25 @@ index 7bb715bb..9ae33fbd 100644
              style={{ backgroundColor: overlayBackground }}
              onMouseDown={handleOverlayMouseDown}
              onClick={(event) => handleBackdropClose(event, onClose)}
-@@ -1217,7 +1217,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+@@ -1217,7 +1220,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                  role="dialog"
                  aria-modal="true"
                  aria-label={t('options.settingsWindowName')}
 -                className="st-window relative flex h-[90vh] w-full flex-col overflow-hidden rounded-2xl bg-[var(--st-win)] text-[color:var(--st-t1)] shadow-[0_36px_90px_rgba(0,0,0,0.5),0_0_0_1px_var(--st-line2)] md:grid md:h-[86vh] md:w-[960px] md:grid-cols-[212px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
-+                className="st-window relative flex h-[95vh] w-full flex-col overflow-hidden rounded-2xl bg-[var(--st-win)] text-[color:var(--st-t1)] shadow-[0_36px_90px_rgba(0,0,0,0.5),0_0_0_1px_var(--st-line2)] md:grid md:h-[88vh] md:w-[min(980px,96vw)] md:grid-cols-[212px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
++                className="st-window st-settings-window relative flex h-[95vh] w-full flex-col overflow-hidden rounded-2xl bg-[var(--st-win)] text-[color:var(--st-t1)] shadow-[0_36px_90px_rgba(0,0,0,0.5),0_0_0_1px_var(--st-line2)] md:grid md:h-[88vh] md:w-[min(980px,96vw)] md:grid-cols-[212px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
                  style={{ ...settingsTokens(isDaylight, theme), ...kitMotionTokens(reducedKitMotion) }}
                  onClick={(event) => event.stopPropagation()}
              >
-@@ -1269,7 +1269,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+@@ -1269,7 +1272,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                          />
                          <div
                              ref={contentScrollRef}
 -                            className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-12 md:px-8 md:pb-16 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-4 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[var(--st-fill2)] [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-3"
-+                            className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-8 sm:px-4 sm:pb-10 md:px-8 md:pb-16 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-4 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[var(--st-fill2)] [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-3"
++                            className="st-content-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-8 sm:px-4 sm:pb-10 md:px-8 md:pb-16 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-4 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-[var(--st-fill2)] [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-3"
                          >
                              {isSearching ? (
                                  <SettingsSearchResults hits={searchHits} onSelect={handleSelectSearchHit} />
-@@ -1287,7 +1287,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
+@@ -1287,7 +1290,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                                  <SettingsAnchorProvider store={settingsAnchorStore} section={activeSettingsSection}>
                                      <SettingsPageContext.Provider value={pageContext}>
                                          {/* Keyed by the category, so each page comes in with the kit's motion. */}
@@ -236,6 +257,168 @@ index dd69f138..86d030a7 100644
          closeStoredPrompt();
      }, [closeStoredPrompt]);
  
+diff --git a/src/components/modal/settings/kit/Button.tsx b/src/components/modal/settings/kit/Button.tsx
+index d300c081..87ccce4d 100644
+--- a/src/components/modal/settings/kit/Button.tsx
++++ b/src/components/modal/settings/kit/Button.tsx
+@@ -8,7 +8,7 @@ import { Tooltip } from './Tooltip';
+ // on, and a quiet text button for the action beside a group heading. Given an icon and no text it
+ // is a square icon button, named by its tip.
+ 
+-const BASE_CLASS = 'st-t-fast inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap transition-[background-color,color,opacity,scale] enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40';
++const BASE_CLASS = 'st-btn st-t-fast inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap transition-[background-color,color,opacity,scale] enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40';
+ 
+ /** With text. */
+ const TEXT_CLASS = {
+@@ -46,7 +46,7 @@ export const Button: React.FC<ButtonProps> = ({ onClick, variant, icon: Icon, ti
+                 aria-label={children ? undefined : tip}
+                 // An icon alone says what it does, not to what: the row it sits in says that.
+                 aria-describedby={children ? undefined : labelId}
+-                className={`${BASE_CLASS} ${(children ? TEXT_CLASS : ICON_CLASS)[variant ?? 'fill']}`}
++                className={`${BASE_CLASS}${variant === 'quiet' ? ' st-btn-quiet' : ''} ${(children ? TEXT_CLASS : ICON_CLASS)[variant ?? 'fill']}`}
+             >
+                 {Icon && <Icon size={14} />}
+                 {children}
+diff --git a/src/components/modal/settings/kit/Chips.tsx b/src/components/modal/settings/kit/Chips.tsx
+index 696267c8..7640866e 100644
+--- a/src/components/modal/settings/kit/Chips.tsx
++++ b/src/components/modal/settings/kit/Chips.tsx
+@@ -20,7 +20,7 @@ type ChipsProps = {
+ };
+ 
+ export const Chips: React.FC<ChipsProps> = ({ items, disabled }) => (
+-    <div role="group" {...useRowAria()} aria-disabled={disabled || undefined} className={`flex max-w-full flex-wrap justify-end gap-1.5${disabled ? ' pointer-events-none opacity-40' : ''}`}>
++    <div role="group" {...useRowAria()} aria-disabled={disabled || undefined} className={`st-chips flex max-w-full flex-wrap justify-end gap-1.5${disabled ? ' pointer-events-none opacity-40' : ''}`}>
+         {items.map(item => (
+             <button
+                 key={item.id}
+@@ -30,7 +30,7 @@ export const Chips: React.FC<ChipsProps> = ({ items, disabled }) => (
+                 disabled={disabled || item.disabled}
+                 data-settings-row={item.id}
+                 onClick={() => item.onChange(!item.checked)}
+-                className={`st-t-fast inline-flex h-8 items-center gap-2 rounded-lg bg-[var(--st-fill)] pl-2 pr-3 text-[13px] transition-[background-color,color,scale] hover:bg-[var(--st-fill2)] active:scale-[0.97] ${item.checked ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}${item.disabled && !disabled ? ' pointer-events-none opacity-40' : ''}`}
++                className={`st-chip st-t-fast inline-flex h-8 items-center gap-2 rounded-lg bg-[var(--st-fill)] pl-2 pr-3 text-[13px] transition-[background-color,color,scale] hover:bg-[var(--st-fill2)] active:scale-[0.97] ${item.checked ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}${item.disabled && !disabled ? ' pointer-events-none opacity-40' : ''}`}
+             >
+                 <span
+                     className={`st-t-fast grid h-4 w-4 place-items-center rounded-[5px] transition-[background-color,box-shadow] ${item.checked ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'shadow-[inset_0_0_0_1.5px_var(--st-t3)]'}`}
+diff --git a/src/components/modal/settings/kit/Menu.tsx b/src/components/modal/settings/kit/Menu.tsx
+index 1bf7ed32..75c46f76 100644
+--- a/src/components/modal/settings/kit/Menu.tsx
++++ b/src/components/modal/settings/kit/Menu.tsx
+@@ -81,7 +81,7 @@ export const Menu: React.FC<MenuProps> = ({ anchorRef, open, onClose, label, ite
+                             item.onSelect();
+                             onClose();
+                         }}
+-                        className="st-focus-inside st-t-fast flex h-8 w-full min-w-[176px] items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-[13px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill)] disabled:pointer-events-none disabled:opacity-40"
++                        className="st-menu-item st-focus-inside st-t-fast flex h-8 w-full min-w-[176px] items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-[13px] text-[color:var(--st-t1)] transition-colors hover:bg-[var(--st-fill)] disabled:pointer-events-none disabled:opacity-40"
+                     >
+                         {Icon && <Icon size={15} className="shrink-0 text-[color:var(--st-t2)]" />}
+                         <span className="flex-1">{item.label}</span>
+diff --git a/src/components/modal/settings/kit/PageHeader.tsx b/src/components/modal/settings/kit/PageHeader.tsx
+index b09fbae1..ad0450f5 100644
+--- a/src/components/modal/settings/kit/PageHeader.tsx
++++ b/src/components/modal/settings/kit/PageHeader.tsx
+@@ -47,7 +47,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, contents, activeI
+                 )}
+             </div>
+             {summary !== undefined && (
+-                <div className={`border-b border-[var(--st-line)] ${UNDER_ROW_PADDING} truncate text-[13px] leading-9 text-[color:var(--st-t2)]`}>{summary}</div>
++                <div className={`st-page-summary border-b border-[var(--st-line)] ${UNDER_ROW_PADDING} truncate text-[13px] leading-9 text-[color:var(--st-t2)]`}>{summary}</div>
+             )}
+             {hasTabs && <Tabs contents tabs={contents} activeId={activeId} onSelect={onSelect} className={UNDER_ROW_PADDING} />}
+         </header>
+diff --git a/src/components/modal/settings/kit/Row.tsx b/src/components/modal/settings/kit/Row.tsx
+index caabe23c..ec089791 100644
+--- a/src/components/modal/settings/kit/Row.tsx
++++ b/src/components/modal/settings/kit/Row.tsx
+@@ -129,7 +129,7 @@ export const Row: React.FC<RowProps> = ({ option, label, notice, hint, note, sub
+                                     aria-expanded={noteOpen}
+                                     aria-controls={noteOpen ? noteId : undefined}
+                                     onClick={() => setNoteOpen(open => !open)}
+-                                    className={`st-t-fast grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full transition-colors hover:text-[color:var(--st-t1)] ${noteOpen ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t3)]'}`}
++                                    className={`st-info-btn st-t-fast grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full transition-colors hover:text-[color:var(--st-t1)] ${noteOpen ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t3)]'}`}
+                                 >
+                                     <Info size={15} />
+                                 </button>
+diff --git a/src/components/modal/settings/kit/Segmented.tsx b/src/components/modal/settings/kit/Segmented.tsx
+index 5d5f694b..f512085f 100644
+--- a/src/components/modal/settings/kit/Segmented.tsx
++++ b/src/components/modal/settings/kit/Segmented.tsx
+@@ -30,7 +30,7 @@ export const Segmented = <T extends string>({ value, options, onChange, fill, di
+             role="group"
+             {...useRowAria()}
+             aria-disabled={disabled || undefined}
+-            className={`${fill ? 'flex w-full' : 'inline-flex max-w-full flex-wrap'} min-h-8 rounded-lg bg-[var(--st-fill)] p-0.5${disabled ? ' pointer-events-none opacity-40' : ''}`}
++            className={`st-seg ${fill ? 'flex w-full' : 'inline-flex max-w-full flex-wrap'} min-h-8 rounded-lg bg-[var(--st-fill)] p-0.5${disabled ? ' pointer-events-none opacity-40' : ''}`}
+         >
+             {options.map(option => {
+                 const selected = option.value === value;
+@@ -43,7 +43,7 @@ export const Segmented = <T extends string>({ value, options, onChange, fill, di
+                         onClick={() => {
+                             if (!selected) onChange(option.value);
+                         }}
+-                        className={`st-t-fast relative h-7 whitespace-nowrap rounded-md text-[13px] transition-colors disabled:cursor-not-allowed ${fill ? 'min-w-0 flex-1 px-1.5' : 'px-3'}${option.disabled ? ' opacity-40' : ''} ${selected ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)] enabled:hover:text-[color:var(--st-t1)]'}`}
++                        className={`st-seg-btn st-t-fast relative h-7 whitespace-nowrap rounded-md text-[13px] transition-colors disabled:cursor-not-allowed ${fill ? 'min-w-0 flex-1 px-1.5' : 'px-3'}${option.disabled ? ' opacity-40' : ''} ${selected ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)] enabled:hover:text-[color:var(--st-t1)]'}`}
+                     >
+                         {selected && (
+                             // One element shared by the options: framer-motion moves it from the old
+diff --git a/src/components/modal/settings/kit/Tabs.tsx b/src/components/modal/settings/kit/Tabs.tsx
+index 3ef0ab1b..3b67ea68 100644
+--- a/src/components/modal/settings/kit/Tabs.tsx
++++ b/src/components/modal/settings/kit/Tabs.tsx
+@@ -78,7 +78,7 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeId, onSelect, action, co
+                 role={contents ? undefined : 'tablist'}
+                 aria-label={label}
+                 onKeyDown={handleKeyDown}
+-                className={`relative flex min-w-0 flex-1 gap-[18px] overflow-x-auto [scrollbar-width:none] md:gap-[22px] ${className}`}
++                className={`st-tabs relative flex min-w-0 flex-1 gap-[18px] overflow-x-auto [scrollbar-width:none] md:gap-[22px] ${className}`}
+             >
+                 {tabs.map((tab) => {
+                     const current = tab.id === activeId;
+@@ -93,7 +93,7 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeId, onSelect, action, co
+                             aria-current={contents && current ? 'true' : undefined}
+                             tabIndex={contents || tab.id === stopId ? 0 : -1}
+                             onClick={() => onSelect(tab.id)}
+-                            className={`st-focus-inside st-t-fast relative -mx-1 h-9 shrink-0 whitespace-nowrap rounded-md px-1 text-[13px] transition-colors hover:text-[color:var(--st-t1)] ${current ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}`}
++                            className={`st-tab-btn st-focus-inside st-t-fast relative -mx-1 h-9 shrink-0 whitespace-nowrap rounded-md px-1 text-[13px] transition-colors hover:text-[color:var(--st-t1)] ${current ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}`}
+                         >
+                             {tab.label}
+                             {tab.dot && <span aria-hidden className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[var(--st-warn)] align-middle" />}
+@@ -104,7 +104,7 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeId, onSelect, action, co
+                                     layoutId={markId}
+                                     layoutDependency={activeId}
+                                     transition={kitTransition('move', reduced)}
+-                                    className="absolute inset-x-1 bottom-0 h-0.5 bg-[var(--st-accent)]"
++                                    className="st-tab-mark absolute inset-x-1 bottom-0 h-0.5 bg-[var(--st-accent)]"
+                                     style={{ borderTopLeftRadius: 2, borderTopRightRadius: 2 }}
+                                 />
+                             )}
+@@ -113,7 +113,7 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeId, onSelect, action, co
+                 })}
+             </motion.div>
+             {/* On the line of the tabs, whatever padding the strip has above them. */}
+-            {action !== undefined && <div className="flex h-9 shrink-0 items-center self-end pl-3">{action}</div>}
++            {action !== undefined && <div className="st-tabs-action flex h-9 shrink-0 items-center self-end pl-3">{action}</div>}
+         </div>
+     );
+ };
+diff --git a/src/components/modal/settings/kit/Toggle.tsx b/src/components/modal/settings/kit/Toggle.tsx
+index fe41bcf5..a173e0eb 100644
+--- a/src/components/modal/settings/kit/Toggle.tsx
++++ b/src/components/modal/settings/kit/Toggle.tsx
+@@ -22,10 +22,10 @@ export const Toggle: React.FC<ToggleProps> = ({ checked, onChange, disabled, lab
+         {...(labelledBy ? { 'aria-labelledby': labelledBy } : {})}
+         disabled={disabled}
+         onClick={() => onChange(!checked)}
+-        className={`st-t-move group relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${checked ? 'bg-[var(--st-accent)]' : 'bg-[var(--st-track)]'}`}
++        className={`st-toggle st-t-move group relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${checked ? 'bg-[var(--st-accent)]' : 'bg-[var(--st-track)]'}`}
+     >
+         <span
+-            className={`st-t-move absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.3)] transition-[translate,width,background-color] group-enabled:group-active:w-[22px] ${checked ? 'translate-x-4 bg-[var(--st-on-accent)] group-enabled:group-active:translate-x-3' : 'bg-[var(--st-knob)]'}`}
++            className={`st-toggle-knob st-t-move absolute left-[3px] top-[3px] h-[18px] w-[18px] rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.3)] transition-[translate,width,background-color] group-enabled:group-active:w-[22px] ${checked ? 'translate-x-4 bg-[var(--st-on-accent)] group-enabled:group-active:translate-x-3' : 'bg-[var(--st-knob)]'}`}
+         />
+     </button>
+ );
 diff --git a/src/components/modal/settings/kit/kit.css b/src/components/modal/settings/kit/kit.css
 index 5df84c82..98149b17 100644
 --- a/src/components/modal/settings/kit/kit.css
@@ -297,6 +480,65 @@ index 5df84c82..98149b17 100644
 +        column-gap: 16px;
 +    }
 +}
+diff --git a/src/components/modal/settings/navigation/SettingsCompactNav.tsx b/src/components/modal/settings/navigation/SettingsCompactNav.tsx
+index adf0136d..68f1e5d5 100644
+--- a/src/components/modal/settings/navigation/SettingsCompactNav.tsx
++++ b/src/components/modal/settings/navigation/SettingsCompactNav.tsx
+@@ -99,7 +99,7 @@ export const SettingsCompactNav: React.FC<SettingsCompactNavProps> = ({
+ 
+     return (
+         <>
+-            <div className="relative z-20 flex shrink-0 items-center gap-2 border-b border-[var(--st-line)] bg-[var(--st-side)] px-3 py-2">
++            <div className="st-compact-nav relative z-20 flex shrink-0 items-center gap-2 border-b border-[var(--st-line)] bg-[var(--st-side)] px-3 py-2">
+                 <button
+                     ref={menuRef}
+                     type="button"
+@@ -109,9 +109,9 @@ export const SettingsCompactNav: React.FC<SettingsCompactNavProps> = ({
+                     aria-label={navLabel}
+                     title={navLabel}
+                     data-testid="settings-nav-toggle"
+-                    className="st-t-fast grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]"
++                    className="st-nav-btn st-t-fast grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]"
+                 >
+-                    <MenuIcon size={16} />
++                    <MenuIcon size={18} />
+                 </button>
+                 <SettingsSearchField
+                     query={query}
+@@ -125,9 +125,9 @@ export const SettingsCompactNav: React.FC<SettingsCompactNavProps> = ({
+                     aria-label={closeLabel}
+                     title={closeLabel}
+                     data-testid="settings-close"
+-                    className="st-t-fast grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]"
++                    className="st-nav-btn st-t-fast grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]"
+                 >
+-                    <X size={16} />
++                    <X size={18} />
+                 </button>
+             </div>
+             <AnimatePresence>
+diff --git a/src/components/modal/settings/navigation/SettingsSearchField.tsx b/src/components/modal/settings/navigation/SettingsSearchField.tsx
+index f24f2414..639a0977 100644
+--- a/src/components/modal/settings/navigation/SettingsSearchField.tsx
++++ b/src/components/modal/settings/navigation/SettingsSearchField.tsx
+@@ -37,7 +37,7 @@ export const SettingsSearchField: React.FC<SettingsSearchFieldProps> = ({
+     };
+ 
+     return (
+-        <div className={`flex h-8 items-center gap-2 rounded-lg border border-transparent bg-[var(--st-fill)] px-2.5 text-[color:var(--st-t3)] transition-colors focus-within:border-[var(--st-line2)] ${className}`}>
++        <div className={`st-search-field flex h-8 items-center gap-2 rounded-lg border border-transparent bg-[var(--st-fill)] px-2.5 text-[color:var(--st-t3)] transition-colors focus-within:border-[var(--st-line2)] ${className}`}>
+             <Search size={14} className="shrink-0" />
+             <input
+                 type="search"
+@@ -53,7 +53,7 @@ export const SettingsSearchField: React.FC<SettingsSearchFieldProps> = ({
+                     type="button"
+                     onClick={() => onQueryChange('')}
+                     aria-label={t('options.settingsSearchClear')}
+-                    className="shrink-0 transition-colors hover:text-[color:var(--st-t1)]"
++                    className="st-search-clear shrink-0 transition-colors hover:text-[color:var(--st-t1)]"
+                 >
+                     <X size={14} />
+                 </button>
 diff --git a/src/components/modal/settings/navigation/settingsNavModel.ts b/src/components/modal/settings/navigation/settingsNavModel.ts
 index f00f7abd..88c1d0e1 100644
 --- a/src/components/modal/settings/navigation/settingsNavModel.ts
@@ -458,10 +700,19 @@ index e98c8a4f..ba3520a0 100644
              </Group>
  
 diff --git a/src/components/modal/settings/pages/HelpPage.tsx b/src/components/modal/settings/pages/HelpPage.tsx
-index 63b31a89..0f4941fe 100644
+index 63b31a89..a956b4e7 100644
 --- a/src/components/modal/settings/pages/HelpPage.tsx
 +++ b/src/components/modal/settings/pages/HelpPage.tsx
-@@ -110,13 +110,6 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+@@ -3,7 +3,7 @@ import { ChevronRight, CircleHelp, ExternalLink, Lightbulb, MessageCircle, Spark
+ import { useTranslation } from 'react-i18next';
+ import { openPonderNavigation } from '../../../../services/ponder/pagePonderTarget';
+ import { BUILD_KIND_TAGS, getBuildKind } from '../../../../utils/buildProvenance';
+-import { PRIMARY_MODIFIER_LABEL } from '../../../../utils/platform';
++import { PRIMARY_MODIFIER_LABEL, isAndroidApp } from '../../../../utils/platform';
+ import { openDiscordInvite } from '../../../shared/discordCommunity';
+ import { QQ_COMMUNITY_GROUP_NUMBER } from '../../../shared/qqCommunity';
+ import { HELP_TAB_PLAYER_CONTROLS, HELP_TAB_PRIMARY_SHORTCUTS } from '../../userGuideContent';
+@@ -110,17 +110,10 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
                      line={t('help.releaseNotesDescription')}
                      onClick={onOpenReleaseNotes}
                  />
@@ -474,7 +725,21 @@ index 63b31a89..0f4941fe 100644
 -                />
              </div>
  
-             {/* Each group is the first in a cell of its own, so the two headings stand level; the
+-            {/* Each group is the first in a cell of its own, so the two headings stand level; the
+-                cells then sit as far under the cards above as any group does. */}
++            {/* Keyboard shortcut tables are desktop-only: on the Android touch build they are hidden. */}
++            {!isAndroidApp() && (
+             <div className={`${COLUMNS_CLASS} mt-2 gap-y-2`}>
+                 <div>
+                     <Group def={SHORTCUTS}>
+@@ -142,6 +135,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+                     </Group>
+                 </div>
+             </div>
++            )}
+ 
+             <Group def={SUPPORT} bare>
+                 <Row label={iconLabel(CircleHelp, t('aiHelp.openButton'))} onClick={onOpenAiHelp} />
 diff --git a/src/components/modal/settings/pages/HomePage.tsx b/src/components/modal/settings/pages/HomePage.tsx
 index 48caf126..f1f7ce05 100644
 --- a/src/components/modal/settings/pages/HomePage.tsx
@@ -633,6 +898,72 @@ index 229961af..6a3c1031 100644
              style={{
                  ...panelTokens(isDaylight, theme, reduced),
                  '--pn-under': `${underPx}px`,
+diff --git a/src/components/shared/CustomSelect.tsx b/src/components/shared/CustomSelect.tsx
+index ed0da07e..3d9ca12a 100644
+--- a/src/components/shared/CustomSelect.tsx
++++ b/src/components/shared/CustomSelect.tsx
+@@ -233,7 +233,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
+     // 调用方接管底色与描边时不再写 borderColor：它的 style 可能用 border 简写，混用会被 React 警告。
+     const callerOwnsSurface = triggerClassName !== undefined || triggerStyle !== undefined;
+     const triggerClass = compact
+-        ? `flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg pl-3 pr-2 text-[13px] ${reducedMotion ? '' : 'transition-colors '}focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${isOpen ? 'bg-[color-mix(in_srgb,var(--text-primary)_12%,transparent)]' : 'bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)] enabled:hover:bg-[color-mix(in_srgb,var(--text-primary)_12%,transparent)]'}`
++        ? `st-select-trigger flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg pl-3 pr-2 text-[13px] ${reducedMotion ? '' : 'transition-colors '}focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${isOpen ? 'bg-[color-mix(in_srgb,var(--text-primary)_12%,transparent)]' : 'bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)] enabled:hover:bg-[color-mix(in_srgb,var(--text-primary)_12%,transparent)]'}`
+         : `${TRIGGER_BASE_CLASS} ${reducedMotion ? '' : 'transition-all '}${TRIGGER_SIZE_CLASS[size]}${triggerClassName ? ` ${triggerClassName}` : ''}`;
+     const triggerInlineStyle: React.CSSProperties = compact
+         ? { color: 'var(--text-primary)' }
+diff --git a/src/components/shared/CustomSelectMenu.tsx b/src/components/shared/CustomSelectMenu.tsx
+index d915c54e..661475c7 100644
+--- a/src/components/shared/CustomSelectMenu.tsx
++++ b/src/components/shared/CustomSelectMenu.tsx
+@@ -77,7 +77,7 @@ const OPTION_ROW_GAP = 2;
+ /** px-3 py-2.5 text-sm：10 + 20 + 10；p-1.5，上下各 6。 */
+ const REGULAR_METRICS = { rowHeight: 40, menuPadding: 12 };
+ /** A 30px row of 13px text; p-1. */
+-const COMPACT_METRICS = { rowHeight: 30, menuPadding: 8 };
++const COMPACT_METRICS = { rowHeight: 36, menuPadding: 8 };
+ /** 菜单刚挂上时 react-window 的容器元素可能还没登记到 listRef，最多再等这么多帧。 */
+ const LIST_READY_MAX_FRAMES = 5;
+ 
+@@ -136,7 +136,7 @@ const OptionButton: React.FC<Pick<OptionRowProps, 'compact' | 'reducedMotion' |
+         tabIndex={-1}
+         onClick={() => onSelect(option.value)}
+         className={`${compact
+-            ? 'flex h-[30px] w-full cursor-pointer items-center justify-between rounded-md px-2.5 text-left text-[13px]'
++            ? 'st-select-option flex h-9 w-full cursor-pointer items-center justify-between rounded-lg px-2.5 text-left text-[13px]'
+             : 'w-full flex items-center justify-between px-3 py-2.5 text-sm rounded-lg text-left cursor-pointer'}${reducedMotion ? '' : ' transition-colors'}`}
+         style={{
+             color: textColor,
+@@ -273,7 +273,7 @@ export const CustomSelectMenu: React.FC<CustomSelectMenuProps> = ({
+             animate={{ opacity: 1, y: 0, scale: 1 }}
+             exit={hidden}
+             transition={{ duration: reducedMotion ? 0 : 0.15, ease: 'easeOut' }}
+-            className={`fixed z-[200] border overscroll-contain custom-scrollbar ${compact ? 'rounded-[10px]' : 'rounded-xl shadow-xl backdrop-blur-md'}${isVirtualized ? '' : ' overflow-y-auto'}`}
++            className={`st-select-menu fixed z-[200] border overscroll-contain custom-scrollbar ${compact ? 'rounded-[12px]' : 'rounded-xl shadow-xl backdrop-blur-md'}${isVirtualized ? '' : ' overflow-y-auto'}`}
+             data-wheel-scroll-region
+             role="listbox"
+             aria-label={ariaLabel}
+diff --git a/src/components/shared/Sheet.tsx b/src/components/shared/Sheet.tsx
+index 651e9348..30923dde 100644
+--- a/src/components/shared/Sheet.tsx
++++ b/src/components/shared/Sheet.tsx
+@@ -335,7 +335,7 @@ const SheetFrame: React.FC<SheetFrameProps> = ({
+                                 aria-label={t('ui.close')}
+                                 // Not `disabled`: the dimmed X still takes the pointer and the keyboard, so its tip can show.
+                                 aria-disabled={closeDisabled || undefined}
+-                                className={`st-t-fast grid h-8 w-8 place-items-center rounded-lg text-[color:var(--st-t2)] transition-[background-color,color,opacity] ${closeDisabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]'}`}
++                                className={`st-sheet-close st-t-fast grid h-8 w-8 place-items-center rounded-lg text-[color:var(--st-t2)] transition-[background-color,color,opacity] ${closeDisabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-[var(--st-fill)] hover:text-[color:var(--st-t1)]'}`}
+                             >
+                                 <X size={16} />
+                             </button>
+@@ -376,7 +376,7 @@ export const Sheet: React.FC<SheetProps> = ({ isOpen, ...frame }) => {
+     );
+ };
+ 
+-const BUTTON_CLASS = 'st-t-fast inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] transition-[background-color,color,opacity,scale] enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40';
++const BUTTON_CLASS = 'st-sheet-btn st-t-fast inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] transition-[background-color,color,opacity,scale] enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40';
+ 
+ const BUTTON_VARIANT_CLASS = {
+     fill: 'bg-[var(--st-fill)] text-[color:var(--st-t1)] enabled:hover:bg-[var(--st-fill2)]',
 diff --git a/src/components/wall/WallToolsQueueIslandHeader.tsx b/src/components/wall/WallToolsQueueIslandHeader.tsx
 index 977899cb..ac8ee794 100644
 --- a/src/components/wall/WallToolsQueueIslandHeader.tsx
@@ -684,6 +1015,27 @@ index c021e7a4..828d70e5 100644
                  return;
              }
  
+diff --git a/src/hooks/useSettingsScrollSpy.ts b/src/hooks/useSettingsScrollSpy.ts
+index 82de7a53..8dbc8e7d 100644
+--- a/src/hooks/useSettingsScrollSpy.ts
++++ b/src/hooks/useSettingsScrollSpy.ts
+@@ -75,6 +75,16 @@ export const useSettingsScrollSpy = ({ containerRef, anchors, enabled, reducedMo
+         }
+ 
+         const activeLine = container.getBoundingClientRect().top + container.clientHeight * ACTIVE_LINE_RATIO;
++        // Folia Android: the settings page may lay its groups out in two CSS columns, where several
++        // sections start at the same height. The first section (in DOM order) whose box holds the
++        // active line is the one the reader reaches first; on a single column this is the same
++        // section the old top-most rule chose.
++        for (const node of nodes) {
++            const rect = node.getBoundingClientRect();
++            if (rect.top <= activeLine && rect.bottom > activeLine) {
++                return node.dataset.settingsAnchor ?? null;
++            }
++        }
+         let current = nodes[0];
+         for (const node of nodes) {
+             if (node.getBoundingClientRect().top <= activeLine) {
 diff --git a/src/hooks/useStartupExperienceGate.ts b/src/hooks/useStartupExperienceGate.ts
 index 32013248..85bb52b5 100644
 --- a/src/hooks/useStartupExperienceGate.ts
@@ -754,10 +1106,10 @@ index 32013248..85bb52b5 100644
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
 diff --git a/src/index.css b/src/index.css
-index 45c14daa..e400b65a 100644
+index 45c14daa..a35c1a89 100644
 --- a/src/index.css
 +++ b/src/index.css
-@@ -462,3 +462,71 @@ html[data-click-through='active'] body .click-through-interactive * {
+@@ -462,3 +462,388 @@ html[data-click-through='active'] body .click-through-interactive * {
      animation: none;
      opacity: 0.9;
  }
@@ -829,6 +1181,323 @@ index 45c14daa..e400b65a 100644
 +        line-height: 1.2 !important;
 +    }
 +}
++
++
++/* ============================================================================
++   Folia Android: touch-first components & settings polish (0.8.4-android.21)
++   Only applies inside the APK WebView (html.folia-android is set by shim.js).
++   ============================================================================ */
++
++/* ---- shared surfaces: rounded cards, thin scrollbars, clearer scroll thumb ---- */
++html.folia-android .st-window {
++    border-radius: 20px;
++}
++html.folia-android .st-window *::-webkit-scrollbar {
++    width: 5px;
++    height: 5px;
++}
++html.folia-android .st-window *::-webkit-scrollbar-thumb {
++    background: rgba(255, 255, 255, 0.22);
++    border-radius: 3px;
++}
++html.folia-android .st-window .st-card {
++    border-radius: 16px;
++    box-shadow: 0 0 0 1px var(--st-line), 0 8px 20px rgba(0, 0, 0, 0.10);
++}
++html.folia-android .st-window h3 {
++    font-size: 12.5px;
++    letter-spacing: 0.02em;
++}
++
++/* ---- compact top bar (Android always uses it): bigger touch targets ---- */
++html.folia-android .st-compact-nav {
++    min-height: 52px;
++    padding: 6px 10px;
++    gap: 8px;
++}
++html.folia-android .st-compact-nav .st-nav-btn {
++    width: 40px;
++    height: 40px;
++    border-radius: 12px;
++    background: var(--st-fill);
++    color: var(--st-t1);
++}
++html.folia-android .st-compact-nav .st-nav-btn:active {
++    background: var(--st-fill2);
++}
++html.folia-android .st-search-field {
++    height: 40px;
++    border-radius: 12px;
++    padding-left: 12px;
++    padding-right: 8px;
++    gap: 8px;
++}
++html.folia-android .st-search-field input {
++    font-size: 14px;
++}
++html.folia-android .st-search-clear {
++    display: grid;
++    place-items: center;
++    width: 28px;
++    height: 28px;
++    margin-right: -2px;
++    border-radius: 999px;
++    background: var(--st-fill2);
++    color: var(--st-t1);
++}
++
++/* ---- side list / drawer ---- */
++html.folia-android .st-window [data-testid='settings-nav-drawer'] {
++    width: 288px;
++    max-width: 84%;
++}
++html.folia-android .st-window aside {
++    padding-left: 12px;
++    padding-right: 12px;
++}
++html.folia-android .st-window aside nav {
++    gap: 2px;
++    margin-top: 4px;
++}
++html.folia-android .st-window aside nav button {
++    height: 44px;
++    border-radius: 12px;
++    padding-left: 12px;
++    padding-right: 10px;
++    gap: 10px;
++    font-size: 14px;
++}
++html.folia-android .st-window aside nav button:active {
++    background: var(--st-fill2);
++}
++
++/* ---- page header & anchor tabs ---- */
++html.folia-android .st-window header > div:first-child {
++    padding: 12px 12px 3px 16px;
++    gap: 8px;
++}
++html.folia-android .st-window header h2 {
++    font-size: 20px;
++    line-height: 28px;
++    font-weight: 650;
++}
++html.folia-android .st-window header .st-tabs,
++html.folia-android .st-window header > .st-tabs {
++    gap: 6px;
++    padding-left: 8px;
++    padding-right: 8px;
++    padding-top: 2px;
++}
++html.folia-android .st-window .st-tab-btn {
++    height: 42px;
++    margin-left: 0;
++    margin-right: 0;
++    padding-left: 12px;
++    padding-right: 12px;
++    border-radius: 10px;
++    font-size: 14px;
++}
++html.folia-android .st-window .st-tab-btn:active {
++    background: var(--st-fill);
++}
++html.folia-android .st-window .st-tab-btn[aria-selected='true'],
++html.folia-android .st-window .st-tab-btn[aria-current='true'] {
++    font-weight: 600;
++}
++html.folia-android .st-window .st-tab-mark {
++    left: 12px;
++    right: 12px;
++    height: 2.5px;
++    border-radius: 999px 999px 0 0;
++}
++html.folia-android .st-window .st-tabs-action {
++    height: 42px;
++}
++
++/* ---- option cards, rows & columns ---- */
++html.folia-android .st-two-col {
++    column-gap: 16px;
++}
++html.folia-android .st-two-col > * {
++    margin-top: 18px;
++}
++@media (max-width: 599px) {
++    html.folia-android .st-two-col {
++        column-count: 1;
++    }
++}
++html.folia-android .st-window .st-row {
++    min-height: 48px;
++    padding-top: 8px;
++    padding-bottom: 8px;
++    gap: 8px 14px;
++}
++html.folia-android .st-window .st-row[class*='cursor-pointer']:active {
++    background-color: var(--st-fill);
++}
++html.folia-android .st-window .st-row > div:first-of-type .text-sm,
++html.folia-android .st-window .st-row .text-\[13px\] {
++    font-size: 14px;
++}
++html.folia-android .st-window .st-info-btn {
++    position: relative;
++}
++html.folia-android .st-window .st-info-btn::after {
++    content: '';
++    position: absolute;
++    inset: -11px;
++}
++
++/* ---- form controls: touch-friendly heights ---- */
++html.folia-android .st-window .st-toggle::after {
++    content: '';
++    position: absolute;
++    inset: -10px -6px;
++}
++html.folia-android .st-window .st-seg {
++    min-height: 40px;
++    padding: 3px;
++    border-radius: 12px;
++}
++html.folia-android .st-window .st-seg-btn {
++    height: 34px;
++    border-radius: 9px;
++    font-size: 13px;
++}
++html.folia-android .st-window .st-btn {
++    height: 36px;
++    padding-left: 12px;
++    padding-right: 12px;
++    border-radius: 10px;
++    font-size: 13px;
++}
++html.folia-android .st-window .st-btn:not(.st-btn-quiet):has(> svg:only-child) {
++    width: 36px;
++    padding-left: 0;
++    padding-right: 0;
++}
++html.folia-android .st-window .st-btn-quiet {
++    min-height: 32px;
++    padding-left: 8px;
++    padding-right: 8px;
++    font-size: 12.5px;
++}
++html.folia-android .st-window .st-select-trigger {
++    height: 38px;
++    border-radius: 11px;
++    padding-left: 12px;
++    padding-right: 10px;
++    font-size: 13.5px;
++}
++html.folia-android .st-window .st-slider {
++    height: 34px;
++}
++html.folia-android .st-window .st-slider::-webkit-slider-runnable-track {
++    height: 4px;
++    border-radius: 999px;
++}
++html.folia-android .st-window .st-slider::-webkit-slider-thumb {
++    width: 22px;
++    height: 22px;
++    margin-top: -9px;
++    border-radius: 999px;
++    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.38);
++}
++html.folia-android .st-window input[type='text'],
++html.folia-android .st-window input[type='search'],
++html.folia-android .st-window input[type='number'],
++html.folia-android .st-window input[type='password'],
++html.folia-android .st-window input:not([type]),
++html.folia-android .st-window textarea {
++    min-height: 36px;
++    font-size: 13.5px;
++}
++html.folia-android .st-window footer button,
++html.folia-android .st-window .st-sheet-btn {
++    min-height: 38px;
++    padding-left: 14px;
++    padding-right: 14px;
++    border-radius: 11px;
++    font-size: 13.5px;
++}
++html.folia-android .st-window .st-sheet-close {
++    width: 38px;
++    height: 38px;
++    border-radius: 12px;
++}
++
++/* ---- short landscape phones (<= 420px tall): keep the layout dense but readable ---- */
++@media (max-height: 420px) {
++    html.folia-android .st-window header > div:first-child {
++        padding-top: 8px;
++        padding-bottom: 1px;
++    }
++    html.folia-android .st-window header h2 {
++        font-size: 18px;
++        line-height: 26px;
++    }
++    html.folia-android .st-window .st-tab-btn {
++        height: 38px;
++    }
++    html.folia-android .st-window .st-row {
++        min-height: 46px;
++    }
++    html.folia-android .st-two-col > * {
++        margin-top: 14px;
++    }
++    html.folia-android .st-two-col > *:first-child {
++        margin-top: 8px;
++    }
++}
++
++/* ---- home spine: slightly larger touch targets + pressed feedback ---- */
++html.folia-android .bravais-seam-tools .bravais-seam-icon:active,
++html.folia-android .bravais-seam-home-tab:active,
++html.folia-android .bravais-seam-section:active {
++    opacity: 0.72;
++    transform: scale(0.95);
++}
++
++
++/* ---- settings window on Android: always the compact column layout, full width content ---- */
++html.folia-android .st-window.st-settings-window {
++    display: flex !important;
++    flex-direction: column !important;
++    width: min(980px, 100%);
++    max-width: 100%;
++    height: 95vh;
++    max-height: 95vh;
++}
++html.folia-android .st-window.st-settings-window .st-content-scroll {
++    padding: 0 12px 24px;
++}
++html.folia-android .st-window.st-settings-window .st-page-summary {
++    padding: 0 12px;
++}
++html.folia-android .st-window.st-settings-window .st-tabs {
++    padding-left: 8px;
++    padding-right: 8px;
++}
++
++
++/* keep the two-column option layout down to 600px wide (the upstream single-column rule starts at 700px) */
++@media (min-width: 600px) {
++    html.folia-android .st-two-col {
++        column-count: 2;
++    }
++}
++
++html.folia-android .st-window .st-menu-item {
++    height: 40px;
++    border-radius: 10px;
++    font-size: 13.5px;
++}
++html.folia-android .st-window .st-chip {
++    height: 36px;
++    padding-left: 10px;
++    padding-right: 12px;
++    border-radius: 10px;
++}
 diff --git a/src/library/core/home/foliaHomeModel.ts b/src/library/core/home/foliaHomeModel.ts
 index 00aa38d7..d7a33d07 100644
 --- a/src/library/core/home/foliaHomeModel.ts
@@ -871,7 +1540,7 @@ index ba404685..9c10d086 100644
   * 信息条横向（设置「信息条横向」）：缝从块的横向缝隙（块行边界）裂开，墙上下分开。这三个是横条的开口高度，依次对应
   * 完整信息条（与首页的搜索框）、首页窄缝、书脊（首页与集合层同一个高度）。
 diff --git a/src/library/suites/bravais/bravaisHome.css b/src/library/suites/bravais/bravaisHome.css
-index 6561031b..c67a72b4 100644
+index 6561031b..983967d1 100644
 --- a/src/library/suites/bravais/bravaisHome.css
 +++ b/src/library/suites/bravais/bravaisHome.css
 @@ -781,3 +781,30 @@
@@ -887,16 +1556,16 @@ index 6561031b..c67a72b4 100644
 +.bravais-seam-home-body { gap: 8px; }
 +.bravais-seam-home .bravais-seam-home-tab { padding: 6px 2px; font-size: 12px; }
 +.bravais-seam-home.is-compact .bravais-seam-tabs .bravais-seam-home-tab { padding: 5px 1px; font-size: 11px; letter-spacing: 0; }
-+.bravais-seam-home .bravais-seam-section { padding: 5px 3px; gap: 3px; }
-+.bravais-seam-home.is-compact .bravais-seam-section { padding: 4px 3px; }
++.bravais-seam-home .bravais-seam-section { padding: 7px 3px; gap: 3px; }
++.bravais-seam-home.is-compact .bravais-seam-section { padding: 6px 3px; }
 +.bravais-seam-home .bravais-seam-section svg { width: 14px; height: 14px; }
 +.bravais-seam-home .bravais-seam-section .is-label { font-size: 10px; letter-spacing: 0.04em; }
-+.bravais-seam-tools { grid-template-columns: repeat(2, 32px); gap: 5px; }
-+.bravais-seam-home.is-compact .bravais-seam-tools { grid-template-columns: 28px; gap: 4px; }
-+.bravais-seam-tools .bravais-seam-icon { width: 32px; height: 32px; border-radius: 10px; }
-+.bravais-seam-home.is-compact .bravais-seam-tools .bravais-seam-icon { width: 28px; height: 28px; border-radius: 9px; }
-+.bravais-seam-tools .bravais-seam-icon svg { width: 15px; height: 15px; }
-+.bravais-seam-home.is-compact .bravais-seam-tools .bravais-seam-icon.is-wide { width: 28px; }
++.bravais-seam-tools { grid-template-columns: repeat(2, 36px); gap: 5px; }
++.bravais-seam-home.is-compact .bravais-seam-tools { grid-template-columns: 34px; gap: 4px; }
++.bravais-seam-tools .bravais-seam-icon { width: 36px; height: 36px; border-radius: 11px; }
++.bravais-seam-home.is-compact .bravais-seam-tools .bravais-seam-icon { width: 34px; height: 34px; border-radius: 11px; }
++.bravais-seam-tools .bravais-seam-icon svg { width: 16px; height: 16px; }
++.bravais-seam-home.is-compact .bravais-seam-tools .bravais-seam-icon.is-wide { width: 34px; }
 +.bravais-seam .bravais-account-entry { padding: 4px 2px 3px; gap: 3px; }
 +.bravais-account-avatar { width: 26px; height: 26px; }
 +.bravais-account-avatar.is-connect svg { width: 13px; height: 13px; }

@@ -38,6 +38,7 @@ Folia 是一个以桌面端（Electron）和网页版为主的动态歌词播放
   - 设置页改为两列流式布局、矮屏紧凑行高、接近全屏的弹窗；导航中隐藏「快捷操作（键盘快捷键）」与「开发者」页，隐藏窗口按钮、鼠标光标、OBS、Linux 专用修复等桌面专属项；
   - 触屏基础优化：锁定视口缩放、去除点击高亮与长按菜单、禁止误选文字、细滚动条、小屏大标题缩小；
   - 系统文件选择器（导入设置备份、歌词、封面、视频层等）与导出保存到 `下载/Folia/`（歌单、歌词、设置备份等）；
+  - 触控优先的设置与组件：Android 始终使用紧凑顶栏（菜单 / 搜索 / 关闭大按钮）让内容占满整屏宽；选项卡片 16px 圆角与细阴影、行高 48px、页签 42px、分段控件 / 按钮 / 下拉框 36–38px、滑块 22px 大圆点与 4px 轨道、开关与信息按钮扩大点击热区；设置页从 600px 宽起双列排布；帮助页不再显示键盘快捷键表；
   - 诊断功能放在「设置」页标题栏的「诊断」按钮里：一键采集中英文诊断报告（Node 状态、后端日志、代理日志、接口实时探测、媒体会话状态与「测试胶囊」按钮），方便反馈问题；
   - 移除「思索」教程与「速记簿」入口；首次启动的「版本更新」和「点击播放后进入哪个视图」两个引导弹窗通过原生 SharedPreferences 记住，**只在第一次打开时出现**；
   - 固定本地端口 `37821`（被占用时顺延），保证 localStorage / IndexedDB 的 origin 固定：**登录状态、设置、本地曲库在重启后都会保留**，不会每次打开都要求重新登录。
@@ -45,7 +46,7 @@ Folia 是一个以桌面端（Electron）和网页版为主的动态歌词播放
 
 ### 下载与安装
 
-- 安装包发布在本仓库的 **[Releases](../../releases)** 页面：`Folia-Android-0.8.4.apk`（当前 `0.8.4-android.20`）
+- 安装包发布在本仓库的 **[Releases](../../releases)** 页面：`Folia-Android-0.8.4.apk`（当前 `0.8.4-android.21`）
   - 约 160 MB（其中内置 Node 22 运行时 `libnode.so` 约 113 MB）
   - 仅支持 `arm64-v8a`（64 位 ARM），Android 8.0+（minSdk 26，targetSdk 34）
   - 使用发布者自己的签名证书签名（v2 方案）。若此前装过其他签名的同包名版本，需要先卸载。
@@ -78,7 +79,7 @@ Folia-mobile/
 │   ├── package.json
 │   └── relay/relay-server.mjs   Folia /api/lyric-proxy 的本地实现（复用上游 shared/lyric*.mjs）
 ├── patches/
-│   ├── folia-0.8.4-android.patch            对 Folia 0.8.4 网页端的全部修改（28 个文件）
+│   ├── folia-0.8.4-android.patch            对 Folia 0.8.4 网页端的全部修改（42 个文件）
 │   └── folium-netease-1.0.0-selfcheck.patch 对网易云网页音源模块的 3 行修改
 ├── scripts/
 │   ├── build-web.sh             拉取/打补丁/构建 Folia 网页产物与网易云模块
@@ -115,7 +116,7 @@ scripts/build-apk.sh       # 3) 下载 Node 22 运行时（libnode.so + 头文�
   - Folia — <https://github.com/chthollyphile/folia-major>（`0.8.4`，AGPL-3.0，main @ `a5e21ea224109b714782c855e3498c132630b546`，2026-12-24）
   - folium-netease — <https://github.com/irtrdr/folium-netease>（`1.0.0`，AGPL-3.0）
 - **对应源码**：本仓库即完整对应源码——安卓容器全部源码、内置后端入口与歌词中转、对 Folia 与 folium-netease 的**可重放补丁**（`patches/`）、以及把上游还原并构建出 APK 的脚本（`scripts/`）。任何人都可以用这些脚本从公开上游重新生成与本仓库 Releases 中相同的二进制。
-- **修改声明**：Folia 网页端共有 28 个文件被修改（约 +273 / −173 行），内容包括移除「思索」与「速记簿」、设置页手机适配与两列布局、播放面板加宽、书脊收窄、首启标记原生持久化、QQ/网易云同源 API 自检放行、触屏样式与视口设置等，详见 [`docs/CHANGES.md`](docs/CHANGES.md) 与 [`patches/`](patches)。所有修改均未移除原版权声明，且同样以 AGPL-3.0 授权。
+- **修改声明**：Folia 网页端共有 42 个文件被修改（约 +637 / −206 行），内容包括移除「思索」与「速记簿」、设置页手机适配与两列布局、播放面板加宽、书脊收窄、首启标记原生持久化、QQ/网易云同源 API 自检放行、触屏样式与视口设置等，详见 [`docs/CHANGES.md`](docs/CHANGES.md) 与 [`patches/`](patches)。所有修改均未移除原版权声明，且同样以 AGPL-3.0 授权。
 - **第三方组件**：Node.js 22（MIT 及第三方许可，经 [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) / AtFlun 构建）、KuGouMusicApi（MIT）、`@yakult-green-tea/qq-music-api`（MIT）、`@neteasecloudmusicapienhanced/api`（MIT）等；清单见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
 - **不提供任何担保**；在线音源接口由各音乐平台提供，本项目不托管、不分发任何音乐内容。
 
@@ -149,6 +150,7 @@ Folia is an open-source dynamic-lyric music player built primarily for desktop (
   - Two-column, compact settings with an almost full-screen sheet; keyboard-only and desktop-only sections are removed on Android (shortcuts page, developer page, window buttons, cursor rows, OBS row, Linux-only fix, dead scratchpad entries).
   - Touch polish: locked viewport zoom, no tap highlight/long-press callouts, UI text not selectable, thin scrollbars, oversized headings scaled down on short screens.
   - System file picker for imports (settings backup, lyrics, covers, video layer) and exports saved to `Download/Folia/`.
+  - Touch-first settings and controls: Android always uses the compact top bar (large menu / search / close buttons) so the options use the full screen width; cards get 16px radii and soft shadows, rows are 48px tall, anchor tabs 42px, segmented controls / buttons / selects 36–38px, sliders get a 22px thumb on a 4px track, switches and info buttons have enlarged hit areas; the two-column layout starts at 600px wide; the Help page hides desktop keyboard-shortcut tables;
   - Diagnostics live behind a "诊断 / Diagnostics" button in the **Settings** title bar: a copyable report (Node state, backend logs, proxy log, live endpoint probes, media-session state and a "测试胶囊 / Test capsule" button).
   - "思索 (Ponder)" tutorials and "速记簿 (Scratchpad)" are removed; the two first-run dialogs (release notes and "which view opens when you press play") are remembered in native SharedPreferences and **shown only on the very first launch**.
   - A fixed loopback port (`37821`, with fallbacks) keeps the page origin stable, so **sign-ins, settings and the local library persist across restarts** instead of being wiped every launch.
@@ -156,7 +158,7 @@ Folia is an open-source dynamic-lyric music player built primarily for desktop (
 
 ### Download & install
 
-- The APK is attached to this repository's **[Releases](../../releases)**: `Folia-Android-0.8.4.apk` (currently `0.8.4-android.20`)
+- The APK is attached to this repository's **[Releases](../../releases)**: `Folia-Android-0.8.4.apk` (currently `0.8.4-android.21`)
   - ~160 MB (the embedded Node 22 runtime `libnode.so` is ~113 MB)
   - `arm64-v8a` only, Android 8.0+ (minSdk 26, targetSdk 34), signed with the maintainer's release key (APK Signature Scheme v2).
 - On first launch the app extracts the bundled backends (~8,000 files); online sources become available once it finishes.
@@ -182,6 +184,6 @@ Output: `android/app/build/outputs/apk/release/app-release.apk`. Full instructio
 - **License**: the whole project is released under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [`LICENSE`](LICENSE).
 - **Upstream**: Folia (<https://github.com/chthollyphile/folia-major>, `0.8.4`, AGPL-3.0, main @ `a5e21ea224109b714782c855e3498c132630b546`) and folium-netease (<https://github.com/irtrdr/folium-netease>, `1.0.0`, AGPL-3.0).
 - **Corresponding source**: this repository is the complete corresponding source — the whole Android shell, the bundled backend launcher and relay, replayable patches for Folia and folium-netease (`patches/`), and the scripts that rebuild the exact APK from public upstream (`scripts/`).
-- **Modifications**: 28 files of the Folia web app are modified (~+273 / −173 lines): removal of Ponder tutorials and the Scratchpad, mobile settings layout, wider player panel, narrower home spine, native-persisted first-run flags, same-origin API self-check exception for QQ/NetEase, touch CSS and viewport tweaks, etc. Details in [`docs/CHANGES.md`](docs/CHANGES.md) and [`patches/`](patches). All upstream copyright notices are kept and all modifications remain AGPL-3.0.
+- **Modifications**: 42 files of the Folia web app are modified (~+637 / −206 lines): removal of Ponder tutorials and the Scratchpad, mobile settings layout, wider player panel, narrower home spine, native-persisted first-run flags, same-origin API self-check exception for QQ/NetEase, touch CSS and viewport tweaks, etc. Details in [`docs/CHANGES.md`](docs/CHANGES.md) and [`patches/`](patches). All upstream copyright notices are kept and all modifications remain AGPL-3.0.
 - **Third-party components**: Node.js 22 (MIT + third-party licenses, built by nodejs-mobile / AtFlun), KuGouMusicApi (MIT), `@yakult-green-tea/qq-music-api` (MIT), `@neteasecloudmusicapienhanced/api` (MIT) and others — see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 - No warranty of any kind. Online sources call public endpoints of their respective platforms; this project hosts and distributes no music. Use it for personal study only.

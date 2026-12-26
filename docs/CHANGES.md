@@ -2,7 +2,7 @@
 
 Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e3498c132630b546` (2026-12-24).
 
-所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（28 个文件，约 +273 / −173 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
+所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（42 个文件，约 +637 / −206 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
 
 ## 1. 功能删减（按维护者要求）
 
@@ -38,6 +38,16 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 - `PlaybackService`：前台播放服务、系统 `MediaSession`（标题/歌手/专辑/封面/状态/进度/控制回调、音频焦点、无封面时的占位封面）与 `MediaStyle` 通知；适配 Honor 灵动胶囊、vivo 原子岛、OPPO 流体云、小米超级岛等。
 - `MainActivity`：沉浸式全屏、强制横屏、系统文件选择器、SharedPreferences 桥、下载保存、返回键映射、通知权限请求；不在 `onPause/onResume` 暂停 WebView（修复暂停后无法继续播放、后台媒体控制异常）。
 
+## 6. 安卓触控 UI 与组件打磨（0.8.4-android.21）
+
+- **设置窗口**：Android 上始终使用紧凑顶栏（40px 菜单 / 关闭按钮 + 40px 搜索框）并占满屏宽，不再在 768px 以上退回 212px 侧栏挤压内容；设置内容区从 600px 宽起即为双列（每列约 282–358px），`html.folia-android .st-settings-window` 强制列布局。
+- **组件触控尺寸**：选项卡片 16px 圆角 + 轻阴影；设置行最小高度 48px；页签 42px 高、激活下划线加粗；分段控件 34px；设置按钮 36px（quiet 32px）；下拉触发 38px、选项 36px；滑块 22px 拇指 + 4px 轨道、34px 触控高度；开关与信息图标加透明点击热区；菜单项 40px、筛选 Chips 36px；对话框关闭 / 底部按钮 38px。
+- **信息架构**：帮助页在 Android 上隐藏桌面键盘快捷键表；紧凑顶栏抽屉加宽至 288px、分类行高 44px；底部留白与滚动条细化。
+- **滚动高亮修复**：双列布局下同一高度有多个分组，`useSettingsScrollSpy` 改为优先取 DOM 顺序中第一个跨过激活线的分组（单列行为不变），页签初始高亮不再跳到右侧分组。
+- **主页书脊**：工具按钮 34px（紧凑）/ 36px，分组按钮内边距加大，增加按压反馈。
+- **新增类名钩子**（仅用于 Android CSS，不影响桌面/网页行为）：`st-tabs` / `st-tab-btn` / `st-tab-mark`、`st-seg` / `st-seg-btn`、`st-toggle` / `st-toggle-knob`、`st-btn` / `st-btn-quiet`、`st-info-btn`、`st-search-field` / `st-search-clear`、`st-compact-nav` / `st-nav-btn`、`st-select-trigger` / `st-select-option` / `st-select-menu`、`st-menu-item`、`st-chips` / `st-chip`、`st-settings-window` / `st-content-scroll` / `st-page-summary`、`st-sheet-close` / `st-sheet-btn`；自定义下拉紧凑项行高 30→36px（同步 `COMPACT_METRICS`）。
+- 版本 `0.8.4-android.21`（versionCode 21）；重新构建 `assets/www` 与 APK。
+
 ## 版本记录
 
 | versionName | 说明 |
@@ -60,3 +70,4 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 | 0.8.4-android.16 | 根因修复：WebView 没有 `window.MediaSession`，垫片内安装最小 Media Session API polyfill |
 | 0.8.4-android.17–19 | 内部迭代（未单独公开发布）：播控与诊断细节打磨；修复暂停后无法继续播放（不再暂停 WebView） |
 | 0.8.4-android.20 | 首个公开发布版本：整理仓库与构建脚本，仅保留酷狗 / QQ 音乐 / 网易云音乐三个在线音源 |
+| 0.8.4-android.21 | 安卓触控 UI 与组件打磨：设置紧凑顶栏 + 全宽双列（600px 起）、大号触控控件（页签/分段/按钮/下拉/滑块/开关热区）、卡片圆角与行高、帮助页隐藏键盘表、双列滚动高亮修复、主页书脊加大 |
