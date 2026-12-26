@@ -5,6 +5,10 @@ import android.content.ContentValues;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -41,7 +45,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FoliaMain";
-    public static final String VERSION = "0.8.4-android.18";
+    public static final String VERSION = "0.8.4-android.23";
 
     private WebView webView;
     private AppServer server;
@@ -52,6 +56,73 @@ public class MainActivity extends Activity {
     private static MainActivity instance;
     private static final int REQ_FILE_CHOOSER = 1003;
     private ValueCallback<Uri[]> filePathCallback = null;
+
+    // Shake to skip (pref "shake_skip", default off). Acceleration minus a slow gravity estimate is the
+    // linear acceleration; a shake crosses SHAKE_TRIGGER_MPS2. Registered only while the activity is in
+    // front and the pref is on, so an idle app keeps no sensor open.
+    private static final float SHAKE_TRIGGER_MPS2 = 12f;
+    private static final long SHAKE_COOLDOWN_MS = 1200L;
+    private SensorManager shakeSensorManager = null;
+    private Sensor shakeAccelerometer = null;
+    private boolean shakeListening = false;
+    private boolean shakeGravityReady = false;
+    private long lastShakeAt = 0L;
+    private final float[] shakeGravity = new float[3];
+    private final SensorEventListener shakeListener = new SensorEventListener() {
+        @Override
+        public void onSensorChanged(SensorEvent event) {
+            float x = event.values[0], y = event.values[1], z = event.values[2];
+            if (!shakeGravityReady) {
+                shakeGravity[0] = x; shakeGravity[1] = y; shakeGravity[2] = z;
+                shakeGravityReady = true;
+                return;
+            }
+            shakeGravity[0] = shakeGravity[0] * 0.82f + x * 0.18f;
+            shakeGravity[1] = shakeGravity[1] * 0.82f + y * 0.18f;
+            shakeGravity[2] = shakeGravity[2] * 0.82f + z * 0.18f;
+            float dx = x - shakeGravity[0], dy = y - shakeGravity[1], dz = z - shakeGravity[2];
+            float linear = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (linear < SHAKE_TRIGGER_MPS2) return;
+            long now = System.currentTimeMillis();
+            if (now - lastShakeAt < SHAKE_COOLDOWN_MS) return;
+            lastShakeAt = now;
+            evalJs("window.__foliaNative && window.__foliaNative.onMediaAction('next');");
+            Toast.makeText(MainActivity.this, "已切到下一首", Toast.LENGTH_SHORT).show();
+        }
+
+        @Override
+        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+    };
+
+    private boolean shakePrefOn() {
+        try {
+            return "1".equals(getSharedPreferences("folia_native", MODE_PRIVATE).getString("shake_skip", "0"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void applyShakeSetting() {
+        boolean want = shakePrefOn();
+        if (want && !shakeListening) {
+            try {
+                if (shakeSensorManager == null) shakeSensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+                if (shakeAccelerometer == null && shakeSensorManager != null) shakeAccelerometer = shakeSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                if (shakeAccelerometer != null && shakeSensorManager != null) {
+                    shakeGravityReady = false;
+                    shakeListening = shakeSensorManager.registerListener(shakeListener, shakeAccelerometer, SensorManager.SENSOR_DELAY_GAME);
+                }
+            } catch (Throwable ignored) { shakeListening = false; }
+        } else if (!want && shakeListening) {
+            stopShakeListening();
+        }
+    }
+
+    private void stopShakeListening() {
+        if (!shakeListening) return;
+        try { if (shakeSensorManager != null) shakeSensorManager.unregisterListener(shakeListener); } catch (Throwable ignored) {}
+        shakeListening = false;
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -237,12 +308,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { if (pendingToken == token) onStoragePermissionResult(result); });
             }, "folia-perm-check").start();
         }
+        applyShakeSetting();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         // Keep the WebView running so audio and the MediaSession bridge stay alive in the background.
+        stopShakeListening();
     }
 
     @Override
@@ -359,6 +432,9 @@ public class MainActivity extends Activity {
         public void setPref(String key, String value) {
             try {
                 activity.getSharedPreferences("folia_native", android.content.Context.MODE_PRIVATE).edit().putString(key, value == null ? "" : value).apply();
+                if ("shake_skip".equals(key)) {
+                    activity.runOnUiThread(() -> activity.applyShakeSetting());
+                }
             } catch (Exception ignored) {}
         }
 

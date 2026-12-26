@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -76,6 +78,8 @@ public class PlaybackService extends Service {
     private static Object sFocusRequest = null;
     private static boolean sHasFocus = false;
     private static String sDiagFocus = "none";
+    /** Pauses playback when audio is routed away from headphones / a Bluetooth sink (ACTION_AUDIO_BECOMING_NOISY). */
+    private BroadcastReceiver noisyReceiver = null;
 
     private static void logUpdate(String line) {
         try {
@@ -232,6 +236,7 @@ public class PlaybackService extends Service {
         sRunning = true;
         sAppContext = getApplicationContext();
         ensureChannel(this);
+        registerNoisyReceiver();
         try {
             MediaSession session = new MediaSession(this, "Folia");
             session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
@@ -280,10 +285,44 @@ public class PlaybackService extends Service {
         return START_STICKY;
     }
 
+    /** Unplugging wired headphones or losing a Bluetooth audio link sends a sticky broadcast here; pause so
+     *  the music does not suddenly play out of the phone speaker. The switch is the pref "auto_pause_unplug"
+     *  (default on), written by the settings page through FoliaAndroid.setPref. */
+    private void registerNoisyReceiver() {
+        try {
+            if (noisyReceiver != null) return;
+            noisyReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    try {
+                        if (intent == null || !AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) return;
+                        Context app = context.getApplicationContext();
+                        boolean enabled = !"0".equals(app.getSharedPreferences("folia_native", Context.MODE_PRIVATE).getString("auto_pause_unplug", "1"));
+                        if (!enabled || !sPlaying) return;
+                        sPlaying = false;
+                        applySession();
+                        sendToPage("pause");
+                        logUpdate("noisy: unplugged, paused");
+                    } catch (Throwable ignored) {}
+                }
+            };
+            IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(noisyReceiver, filter);
+        } catch (Throwable e) {
+            Log.w(TAG, "noisy receiver register failed", e);
+            noisyReceiver = null;
+        }
+    }
+
     @Override
     public void onDestroy() {
         sRunning = false;
         syncAudioFocus(this, false);
+        try {
+            if (noisyReceiver != null) unregisterReceiver(noisyReceiver);
+        } catch (Throwable ignored) {}
+        noisyReceiver = null;
         try {
             if (sSession != null) {
                 sSession.setActive(false);

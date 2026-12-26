@@ -793,6 +793,153 @@ index 48caf126..f1f7ce05 100644
          </>
      );
  };
+diff --git a/src/components/modal/settings/pages/PlaybackPage.tsx b/src/components/modal/settings/pages/PlaybackPage.tsx
+index c696654e..1ad2a4c7 100644
+--- a/src/components/modal/settings/pages/PlaybackPage.tsx
++++ b/src/components/modal/settings/pages/PlaybackPage.tsx
+@@ -7,9 +7,10 @@ import { transitionCapabilities } from '../../../../services/automix/stems';
+ import { announceTransition, type TransitionRenderer } from '../../../../services/automix/transitionCue';
+ import { canAnalyseTracks } from '../../../../services/automix/transitionStrategy';
+ import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore';
++import { useSleepTimerStore } from '../../../../stores/useSleepTimerStore';
+ import { useAutomixSettingsStore } from '../../../../stores/useAutomixSettingsStore';
+ import { useDesktopSettingsStore } from '../../../../stores/useDesktopSettingsStore';
+-import { runsOnWindows } from '../../../../utils/platform';
++import { androidPref, isAndroidApp, runsOnWindows, setAndroidPref } from '../../../../utils/platform';
+ import { Button, Chips, Group, Reveal, Row, Segmented, Slider, Status, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
+ import AudioOutputDeviceRow from './AudioOutputDeviceRow';
+ import HifiSettings, { HIFI_OPTIONS } from './hifi/HifiSettings';
+@@ -23,6 +24,9 @@ import { useSettingsPage } from './settingsPageContext';
+ const TRANSITION: SettingsGroupDef = { id: 'transitionSettings', titleKey: 'options.transitionSettings' };
+ const SOUND: SettingsGroupDef = { id: 'audioOutputSettings', titleKey: 'options.settingsHeadingSound' };
+ const BEHAVIOR: SettingsGroupDef = { id: 'queueSettings', titleKey: 'options.settingsHeadingPlaybackBehavior' };
++// Folia Android: phone-only conveniences (sleep timer, unplug pause, shake to skip). The other pages are
++// shared with the desktop app; this one is drawn only inside the Android WebView.
++const PHONE: SettingsGroupDef = { id: 'androidPhoneSettings', titleKey: 'options.settingsHeadingAndroidPhone', available: () => isAndroidApp() };
+ 
+ const O = {
+     transition: option(TRANSITION, 'transitionEnable', 'options.transitionEnable'),
+@@ -44,7 +48,91 @@ const O = {
+     voiceInputPause: option(BEHAVIOR, 'voiceInputPause', 'options.voiceInputPause', { electronOnly: true, available: () => runsOnWindows() }),
+ };
+ 
+-export const OPTIONS: SettingsOptionDef[] = [...HIFI_OPTIONS, ...Object.values(O)];
++const P = {
++    sleepTimer: option(PHONE, 'androidSleepTimer', 'options.androidSleepTimer', { available: () => isAndroidApp() }),
++    sleepTimerDuration: option(PHONE, 'androidSleepTimerDuration', 'options.androidSleepTimerDuration', { available: () => isAndroidApp() }),
++    unplugPause: option(PHONE, 'androidUnplugPause', 'options.androidUnplugPause', { available: () => isAndroidApp() }),
++    shakeSkip: option(PHONE, 'androidShakeSkip', 'options.androidShakeSkip', { available: () => isAndroidApp() }),
++};
++
++export const OPTIONS: SettingsOptionDef[] = [...HIFI_OPTIONS, ...Object.values(O), ...Object.values(P)];
++
++// The Android app's own switches live in SharedPreferences (reachable from the native side, which has to
++// read them while the WebView is asleep), so they are not in a zustand store like the other options.
++const useAndroidSwitch = (key: string, fallback: boolean): [boolean, (next: boolean) => void] => {
++    const [enabled, setEnabled] = React.useState<boolean>(() => {
++        const stored = androidPref(key);
++        return stored === '' ? fallback : stored !== '0';
++    });
++    const update = React.useCallback((next: boolean) => {
++        setEnabled(next);
++        setAndroidPref(key, next ? '1' : '0');
++    }, [key]);
++    return [enabled, update];
++};
++
++/** Remaining time of the sleep timer as m:ss (h:mm:ss past an hour). */
++const formatSleepRemaining = (remainingMs: number): string => {
++    const total = Math.max(0, Math.ceil(remainingMs / 1000));
++    const h = Math.floor(total / 3600);
++    const m = Math.floor((total % 3600) / 60);
++    const sec = total % 60;
++    return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
++};
++
++// The sleep timer had no home outside the desktop command palette; here it is two rows that use the
++// same store (and the same timer in App.tsx), so the countdown pauses playback when it runs out.
++const AndroidSleepTimerRows: React.FC = () => {
++    const { t } = useTranslation();
++    const timer = useSleepTimerStore(useShallow(state => ({
++        enabled: state.sleepTimerEnabled,
++        hours: state.sleepTimerHours,
++        minutes: state.sleepTimerMinutes,
++        deadline: state.sleepTimerDeadlineMs,
++        toggle: state.handleToggleSleepTimer,
++        setHours: state.handleSetSleepTimerHours,
++        setMinutes: state.handleSetSleepTimerMinutes,
++    })));
++    const totalMinutes = timer.hours * 60 + timer.minutes;
++    const running = timer.enabled && timer.deadline !== null;
++    const [now, setNow] = React.useState(() => Date.now());
++    React.useEffect(() => {
++        if (!running) return undefined;
++        setNow(Date.now());
++        const id = window.setInterval(() => setNow(Date.now()), 1000);
++        return () => window.clearInterval(id);
++    }, [running, timer.deadline]);
++    const setTotalMinutes = (value: number) => {
++        const clamped = Math.min(999, Math.max(0, Math.round(value)));
++        timer.setHours(Math.floor(clamped / 60));
++        timer.setMinutes(clamped % 60);
++    };
++    const toggle = (next: boolean) => {
++        if (next && totalMinutes === 0) setTotalMinutes(15);
++        timer.toggle(next);
++    };
++    const hint = running
++        ? t('options.androidSleepTimerCountdown', { time: formatSleepRemaining((timer.deadline ?? now) - now) })
++        : t('options.androidSleepTimerHint');
++    return (
++        <>
++            <Row option={P.sleepTimer} hint={hint}>
++                <Toggle checked={timer.enabled} onChange={toggle} />
++            </Row>
++            <Row sub option={P.sleepTimerDuration}>
++                <Slider
++                    value={totalMinutes > 0 ? totalMinutes : 15}
++                    min={5}
++                    max={240}
++                    step={5}
++                    marks={[{ value: 15 }, { value: 30 }, { value: 60 }, { value: 120 }]}
++                    onChange={setTotalMinutes}
++                    format={minutes => t('options.androidSleepTimerMinutesValue', { minutes })}
++                />
++            </Row>
++        </>
++    );
++};
+ 
+ /**
+  * The pass an animation chip plays when it is switched on: a ten-second blend at 120 BPM, addressed
+@@ -91,6 +179,8 @@ const PlaybackPage: React.FC = () => {
+     })));
+     const preventSleep = useDesktopSettingsStore(state => state.preventDisplaySleepDuringPlayback);
+     const setPreventSleep = useDesktopSettingsStore(state => state.handleTogglePreventDisplaySleepDuringPlayback);
++    const [unplugPause, setUnplugPause] = useAndroidSwitch('auto_pause_unplug', true);
++    const [shakeSkip, setShakeSkip] = useAndroidSwitch('shake_skip', false);
+ 
+     // Asked on every render, not kept: whether the models are on disk can change while the page is
+     // open, and the subscription below only makes the page render again when it does.
+@@ -251,6 +341,18 @@ const PlaybackPage: React.FC = () => {
+                     </Row>
+                 )}
+             </Group>
++
++            {isAndroidApp() && (
++                <Group def={PHONE}>
++                    <AndroidSleepTimerRows />
++                    <Row option={P.unplugPause} hint={t('options.androidUnplugPauseDesc')}>
++                        <Toggle checked={unplugPause} onChange={setUnplugPause} />
++                    </Row>
++                    <Row option={P.shakeSkip} hint={t('options.androidShakeSkipDesc')}>
++                        <Toggle checked={shakeSkip} onChange={setShakeSkip} />
++                    </Row>
++                </Group>
++            )}
+         </>
+     );
+ };
 diff --git a/src/components/modal/settings/pages/PlayerPage.tsx b/src/components/modal/settings/pages/PlayerPage.tsx
 index 629600b0..0bbea600 100644
 --- a/src/components/modal/settings/pages/PlayerPage.tsx
@@ -1447,7 +1594,7 @@ index 32013248..85bb52b5 100644
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
 diff --git a/src/i18n/locales/en.ts b/src/i18n/locales/en.ts
-index 3e99f4c0..98a12830 100644
+index 3e99f4c0..44c6c089 100644
 --- a/src/i18n/locales/en.ts
 +++ b/src/i18n/locales/en.ts
 @@ -4732,6 +4732,19 @@ export default {
@@ -1470,8 +1617,25 @@ index 3e99f4c0..98a12830 100644
      "videoLayerPickFailed": "Could not open the video",
      "videoLayerUrl": "Video URL",
      "videoLayerUrlDesc": "Used when no local video is chosen.",
+@@ -4759,6 +4772,16 @@ export default {
+     "neteaseScrobbleSignInHint": "Sign in to NetEase Cloud Music to use this.",
+     "queueDefaultBehavior": "Default position when adding to queue",
+     "settingsHeadingPlaybackBehavior": "Playback behavior",
++    "settingsHeadingAndroidPhone": "Phone (Android)",
++    "androidSleepTimer": "Sleep timer",
++    "androidSleepTimerHint": "Counts down once switched on and pauses playback when it runs out; changing the duration restarts the countdown",
++    "androidSleepTimerCountdown": "Pauses playback in {{time}}",
++    "androidSleepTimerDuration": "Duration",
++    "androidSleepTimerMinutesValue": "{{minutes}} min",
++    "androidUnplugPause": "Pause when headphones are unplugged",
++    "androidUnplugPauseDesc": "Pause playback when wired headphones are unplugged or Bluetooth audio disconnects, so the music does not switch to the speaker.",
++    "androidShakeSkip": "Shake to skip",
++    "androidShakeSkipDesc": "Shake the phone to play the next track (while the screen is on).",
+     "queueAppendLabel": "Append to end",
+     "queueNextLabel": "Append to next",
+     "newVersionFound": "New version found v{{version}}",
 diff --git a/src/i18n/locales/in.ts b/src/i18n/locales/in.ts
-index 2b8c418e..d69ddecb 100644
+index 2b8c418e..de3eed58 100644
 --- a/src/i18n/locales/in.ts
 +++ b/src/i18n/locales/in.ts
 @@ -4732,6 +4732,19 @@ export default {
@@ -1494,8 +1658,25 @@ index 2b8c418e..d69ddecb 100644
      "videoLayerPickFailed": "Tidak dapat membuka video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dipakai saat tidak ada video lokal yang dipilih.",
+@@ -4759,6 +4772,16 @@ export default {
+     "neteaseScrobbleSignInHint": "Masuk ke NetEase Cloud Music untuk memakai ini.",
+     "queueDefaultBehavior": "Posisi default saat menambahkan ke antrean",
+     "settingsHeadingPlaybackBehavior": "Perilaku pemutaran",
++    "settingsHeadingAndroidPhone": "Phone (Android)",
++    "androidSleepTimer": "Sleep timer",
++    "androidSleepTimerHint": "Counts down once switched on and pauses playback when it runs out; changing the duration restarts the countdown",
++    "androidSleepTimerCountdown": "Pauses playback in {{time}}",
++    "androidSleepTimerDuration": "Duration",
++    "androidSleepTimerMinutesValue": "{{minutes}} min",
++    "androidUnplugPause": "Pause when headphones are unplugged",
++    "androidUnplugPauseDesc": "Pause playback when wired headphones are unplugged or Bluetooth audio disconnects, so the music does not switch to the speaker.",
++    "androidShakeSkip": "Shake to skip",
++    "androidShakeSkipDesc": "Shake the phone to play the next track (while the screen is on).",
+     "queueAppendLabel": "Tambahkan ke akhir",
+     "queueNextLabel": "Tambahkan ke berikutnya",
+     "newVersionFound": "Versi baru ditemukan v{{version}}",
 diff --git a/src/i18n/locales/vi.ts b/src/i18n/locales/vi.ts
-index 820e7a17..7a746566 100644
+index 820e7a17..b6274341 100644
 --- a/src/i18n/locales/vi.ts
 +++ b/src/i18n/locales/vi.ts
 @@ -4732,6 +4732,19 @@ export default {
@@ -1518,8 +1699,25 @@ index 820e7a17..7a746566 100644
      "videoLayerPickFailed": "Không thể mở video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dùng khi chưa chọn video nội bộ.",
+@@ -4759,6 +4772,16 @@ export default {
+     "neteaseScrobbleSignInHint": "Đăng nhập NetEase Cloud Music để sử dụng.",
+     "queueDefaultBehavior": "Vị trí mặc định khi thêm vào hàng đợi",
+     "settingsHeadingPlaybackBehavior": "Hành vi phát lại",
++    "settingsHeadingAndroidPhone": "Phone (Android)",
++    "androidSleepTimer": "Sleep timer",
++    "androidSleepTimerHint": "Counts down once switched on and pauses playback when it runs out; changing the duration restarts the countdown",
++    "androidSleepTimerCountdown": "Pauses playback in {{time}}",
++    "androidSleepTimerDuration": "Duration",
++    "androidSleepTimerMinutesValue": "{{minutes}} min",
++    "androidUnplugPause": "Pause when headphones are unplugged",
++    "androidUnplugPauseDesc": "Pause playback when wired headphones are unplugged or Bluetooth audio disconnects, so the music does not switch to the speaker.",
++    "androidShakeSkip": "Shake to skip",
++    "androidShakeSkipDesc": "Shake the phone to play the next track (while the screen is on).",
+     "queueAppendLabel": "Thêm vào cuối",
+     "queueNextLabel": "Phát kế tiếp",
+     "newVersionFound": "Phát hiện phiên bản mới v{{version}}",
 diff --git a/src/i18n/locales/zh-CN.ts b/src/i18n/locales/zh-CN.ts
-index ed719072..785d1abf 100644
+index ed719072..dadd7d69 100644
 --- a/src/i18n/locales/zh-CN.ts
 +++ b/src/i18n/locales/zh-CN.ts
 @@ -4733,6 +4733,19 @@ export default {
@@ -1542,6 +1740,23 @@ index ed719072..785d1abf 100644
      "videoLayerPickFailed": "无法打开该视频",
      "videoLayerUrl": "视频 URL",
      "videoLayerUrlDesc": "未选择本地视频时使用。",
+@@ -4760,6 +4773,16 @@ export default {
+     "neteaseScrobbleSignInHint": "需要先登录网易云音乐账号。",
+     "queueDefaultBehavior": "加入队列的默认位置",
+     "settingsHeadingPlaybackBehavior": "播放行为",
++    "settingsHeadingAndroidPhone": "手机（Android）",
++    "androidSleepTimer": "睡眠定时器",
++    "androidSleepTimerHint": "开启后开始倒计时，到点自动暂停播放；修改时长会重新计时",
++    "androidSleepTimerCountdown": "{{time}} 后暂停播放",
++    "androidSleepTimerDuration": "定时时长",
++    "androidSleepTimerMinutesValue": "{{minutes}} 分钟",
++    "androidUnplugPause": "拔出耳机时自动暂停",
++    "androidUnplugPauseDesc": "拔出耳机或断开蓝牙音频时自动暂停播放，避免外放。",
++    "androidShakeSkip": "摇一摇切歌",
++    "androidShakeSkipDesc": "晃动手机切换到下一首（亮屏时可用）。",
+     "queueAppendLabel": "追加到末尾",
+     "queueNextLabel": "追加到下一首",
+     "newVersionFound": "发现新版本 v{{version}}",
 diff --git a/src/index.css b/src/index.css
 index 45c14daa..bb543905 100644
 --- a/src/index.css
