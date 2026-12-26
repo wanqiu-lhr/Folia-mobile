@@ -1337,16 +1337,21 @@ index 651e9348..30923dde 100644
  const BUTTON_VARIANT_CLASS = {
      fill: 'bg-[var(--st-fill)] text-[color:var(--st-t1)] enabled:hover:bg-[var(--st-fill2)]',
 diff --git a/src/components/visualizer/videoLayer/VideoLayer.tsx b/src/components/visualizer/videoLayer/VideoLayer.tsx
-index 4d7bec8e..fe03a858 100644
+index 4d7bec8e..242da21d 100644
 --- a/src/components/visualizer/videoLayer/VideoLayer.tsx
 +++ b/src/components/visualizer/videoLayer/VideoLayer.tsx
-@@ -1,4 +1,4 @@
+@@ -1,40 +1,80 @@
 -import React, { useEffect, useRef } from 'react';
 +import React, { useEffect, useRef, useState, type CSSProperties } from 'react';
  import { useShallow } from 'zustand/react/shallow';
  import { PlayerState } from '../../../types';
  import { currentTime } from '../../../stores/motionSignals';
-@@ -10,31 +10,68 @@ import { ensureVideoLayerFileRestored, useVideoLayerSettingsStore } from '../../
+ import { selectDisplayPlayerState, selectDisplaySong, usePlaybackStore } from '../../../stores/usePlaybackStore';
+ import { ensureVideoLayerFileRestored, useVideoLayerSettingsStore } from '../../../stores/useVideoLayerSettingsStore';
++import { getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
+ 
+ // src/components/visualizer/videoLayer/VideoLayer.tsx
+ // Built-in muted video behind the lyrics (above the background, under the lyrics). The video follows
  // playback without any per-frame React work: play/pause follows the player state, a jump in the
  // playback clock (seek, song change) re-aligns it, and slow drift is corrected every few seconds.
  // The video position is the song position modulo the video length, so a short loop keeps cycling.
@@ -1388,7 +1393,9 @@ index 4d7bec8e..fe03a858 100644
 +    const sourceRef = useRef<string | null>(null);
 +    const mountedRef = useRef(true);
 +    // Shuffle bookkeeping that survives effect re-runs (paused toggling, a switch that changes source).
-+    const shuffleRef = useRef({ initialized: false, lastSong: null as ReturnType<typeof selectDisplaySong>, lastSwitchAt: 0, pending: false });
++    // Songs are compared by their playback key, not object identity: when an automix blend releases its
++    // display the same song can arrive as a new object, which must not count as another song finishing.
++    const shuffleRef = useRef({ initialized: false, lastSongKey: null as string | null, lastSwitchAt: 0, pending: false });
 +    // Lets the clock handler (bound per source) tell the shuffle a song restarted.
 +    const shuffleSongRestartRef = useRef<(() => void) | null>(null);
 +    const [ghost, setGhost] = useState<GhostLayer | null>(null);
@@ -1416,7 +1423,7 @@ index 4d7bec8e..fe03a858 100644
  
      useEffect(() => {
          ensureVideoLayerFileRestored();
-@@ -42,7 +79,7 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+@@ -42,7 +82,7 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
  
      useEffect(() => {
          const video = videoRef.current;
@@ -1425,7 +1432,7 @@ index 4d7bec8e..fe03a858 100644
  
          const align = () => {
              // Held still while music plays (the shell's pause): the clock runs on, so following it would
-@@ -72,6 +109,10 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+@@ -72,6 +112,10 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
          });
          let lastClock = currentTime.get();
          const unsubscribeClock = currentTime.on('change', (value) => {
@@ -1436,7 +1443,7 @@ index 4d7bec8e..fe03a858 100644
              if (Math.abs(value - lastClock) > CLOCK_JUMP_SEC) align();
              lastClock = value;
          });
-@@ -83,9 +124,99 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+@@ -83,9 +127,103 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
              unsubscribeStore();
              video.removeEventListener('loadedmetadata', onMetadata);
              video.pause();
@@ -1490,9 +1497,13 @@ index 4d7bec8e..fe03a858 100644
 +            return undefined;
 +        }
 +        const shuffle = shuffleRef.current;
++        const songKeyOf = (state: ReturnType<typeof usePlaybackStore.getState>): string | null => {
++            const song = selectDisplaySong(state);
++            return song ? getPlaybackSongKey(song) : null;
++        };
 +        if (!shuffle.initialized) {
 +            shuffle.initialized = true;
-+            shuffle.lastSong = selectDisplaySong(usePlaybackStore.getState());
++            shuffle.lastSongKey = songKeyOf(usePlaybackStore.getState());
 +            shuffle.pending = false;
 +        }
 +
@@ -1517,12 +1528,12 @@ index 4d7bec8e..fe03a858 100644
 +        shuffleSongRestartRef.current = onSongFinished;
 +
 +        const unsubscribe = usePlaybackStore.subscribe((state) => {
-+            const song = selectDisplaySong(state);
-+            if (song !== shuffle.lastSong) {
-+                const hadPreviousSong = Boolean(shuffle.lastSong);
-+                shuffle.lastSong = song;
++            const key = songKeyOf(state);
++            if (key !== shuffle.lastSongKey) {
++                const hadPreviousSong = Boolean(shuffle.lastSongKey);
++                shuffle.lastSongKey = key;
 +                // Only a song replacing an earlier one is a finish; the first song after launch is not.
-+                if (hadPreviousSong && song) onSongFinished();
++                if (hadPreviousSong && key) onSongFinished();
 +            }
 +            tryPending();
 +        });
@@ -1536,7 +1547,7 @@ index 4d7bec8e..fe03a858 100644
      // The shell's pause flag changes without touching the source; only play/pause needs to follow.
      useEffect(() => {
          const video = videoRef.current;
-@@ -101,18 +232,33 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
+@@ -101,18 +239,33 @@ const VideoLayer: React.FC<VideoLayerProps> = ({ paused }) => {
      if (!active || !source) return null;
  
      return (

@@ -2,7 +2,7 @@
 
 Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e3498c132630b546` (2026-12-24).
 
-所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（54 个文件，约 +1599 / −254 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
+所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（54 个文件，约 +1606 / −254 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
 
 ## 1. 功能删减（按维护者要求）
 
@@ -77,6 +77,7 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 - **显示时间与电量（默认关）**：`MainActivity.NativeBridge` 新增 `getBattery()`（读 `ACTION_BATTERY_CHANGED` 粘性广播，返回 0–100 或 -1）；`setPref('status_overlay')` 通过 `CustomEvent('folia-pref')` 通知网页。`shim.js` 末尾新增状态浮层：开启时在右下角显示 `HH:MM · 电量%` 小胶囊（`pointer-events:none`，不挡触摸，z-index 2147483000），每 10 秒更新；关闭即移除；开关持久化在 SharedPreferences `status_overlay`。设置行同样由 `useAndroidSwitch` 驱动。
 - **视频层随机切换改为「每播完一首歌之后再切换」**（按用户要求，替换 v22 的 45–90 秒定时器）：
   - `VideoLayer` 去掉定时切换；改为在「上一首非空 → 换到新歌」时、以及单曲循环/重播的时钟回绕（`currentTime` 从 ≥5s 跳回 ≤1.5s）时触发一次随机切换；两条信号同时到达时用 1.2 秒冷却去重，只切一次。
+  - 歌曲身份用 `getPlaybackSongKey`（`utils/appPlaybackGuards`）比较，而不是对象引用：自动过渡释放 `transitionDisplay` 时同一首歌会以新对象出现，不会因此再切一次。
   - 刚启动/恢复后的第一首歌保留用户已选的视频；新歌切换尚未进入播放时挂起，进入 PLAYING 后再切；窗口隐藏（`paused`）期间挂起，恢复后执行；关闭再打开「随机切换」时以当前歌曲重新计基线，不会一开就换。
   - 文案 `videoLayerRandomDesc`（四语言）："每播完一首歌后，随机换一个已保存的视频（至少保存 2 个后可用）。" / "After each song finishes, switch to a random saved video (needs at least 2 saved videos)."
 - 验证：`tools/test_android_phone_settings.cjs` 增加播放速度与浮层开关断言：Chips 默认 1×；点 1.5× → `playback_speed=1.5` 且仅 1.5× 选中；点回 1× → `1`；浮层开关写入 `status_overlay=1/0`。`tools/test_status_overlay.cjs` 加载真实 `shim.js`：关时无元素；`status_overlay=1` 重载后出现 `21:23 · 86%` 于 [709,332,81,20]（800×360 屏幕右下角）、`pointer-events:none`、点击穿透；`folia-pref` 事件可即时隐藏/显示。`tsc` 无新增错误。
