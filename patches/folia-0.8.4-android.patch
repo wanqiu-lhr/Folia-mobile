@@ -26,7 +26,7 @@ index e36df222..58dff076 100644
          return !isLoopbackHost(window.location.hostname) || MOBILE_UA.test(userAgent);
      } catch {
 diff --git a/src/App.tsx b/src/App.tsx
-index 113338a8..5ff54b2e 100644
+index 113338a8..a65643b5 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -6,8 +6,6 @@ import { loadCachedOrFetchCover } from './services/coverCache';
@@ -54,7 +54,46 @@ index 113338a8..5ff54b2e 100644
  import ReleaseNotesDialog from './components/modal/ReleaseNotesDialog';
  import LegacyModelsPrompt from './components/modal/LegacyModelsPrompt';
  import { PlaybackEntryViewPrompt } from './components/modal/playback-entry-view/PlaybackEntryViewPrompt';
-@@ -2631,6 +2627,17 @@ export default function App() {
+@@ -164,6 +160,10 @@ import { transitionCapabilities } from './services/automix/stems';
+ import { buildLocalLibraryIndex } from './utils/localLibraryIndex';
+ import type { PlayerChromeVisibilityMode } from './types/remoteControl';
+ import { setStatusMessage as setStatusMsg } from './stores/useStatusMessageStore';
++import { usePlayHistoryStore } from './stores/usePlayHistoryStore';
++import { useAndroidLyricsBridge, useAndroidPlayHistoryRecorder } from './hooks/useAndroidExtras';
++import AndroidLoginPrompt from './components/login/AndroidLoginPrompt';
++import { useAndroidPlayerGestures } from './hooks/useAndroidPlayerGestures';
+ import { selectVisualizerSettingsSnapshot, useVisualizerSettingsStore } from './stores/useVisualizerSettingsStore';
+ import { selectLyricSettingsSnapshot, useLyricSettingsStore } from './stores/useLyricSettingsStore';
+ import { selectTypographySettingsSnapshot, useTypographySettingsStore } from './stores/useTypographySettingsStore';
+@@ -1545,6 +1545,27 @@ export default function App() {
+         syncStageLyricsClock,
+     });
+ 
++    // Folia Android extras: play-history recording, the desktop-lyrics feed, player touch gestures
++    // (double tap = play/pause, swipe left/right = next/previous) and replaying a history entry.
++    useAndroidPlayHistoryRecorder();
++    useAndroidLyricsBridge();
++    useAndroidPlayerGestures({
++        onTogglePlay: togglePlay,
++        onNext: () => { void handleNextTrack(); },
++        onPrev: () => { handlePrevTrack(); },
++    });
++    useEffect(() => {
++        const request = () => {
++            const pending = usePlayHistoryStore.getState().takePendingReplay();
++            if (pending) void playSong(pending, [pending], false);
++        };
++        const unsubscribe = usePlayHistoryStore.subscribe((state) => {
++            if (state.pendingReplay) request();
++        });
++        request();
++        return unsubscribe;
++    }, [playSong]);
++
+     const { personalFmSelection, personalFmSelectionLabel, isPersonalFmModeSupported, setPersonalFmSelection } = usePersonalFmModeController({
+         isFmMode,
+         currentSong,
+@@ -2631,6 +2652,17 @@ export default function App() {
                      return;
                  }
  
@@ -72,7 +111,7 @@ index 113338a8..5ff54b2e 100644
                  // If single loop is active, native loop handles it.
                  // If not, we handle queue logic.
                  if (effectiveLoopMode !== 'one') {
-@@ -2916,10 +2923,6 @@ export default function App() {
+@@ -2916,10 +2948,6 @@ export default function App() {
              {/* 旧版 automix 模型留在用户自选目录里时，问一次要不要删；没有就什么都不画。 */}
              <LegacyModelsPrompt isDaylight={isDaylight} />
  
@@ -83,7 +122,7 @@ index 113338a8..5ff54b2e 100644
              {currentView === 'player' && !(isLyricMatchOpen && isLocalPlaybackSong(currentSong)) && (
                  <PlayerPanel model={playerPanelModel} />
              )}
-@@ -2937,17 +2940,6 @@ export default function App() {
+@@ -2937,17 +2965,6 @@ export default function App() {
                  isFoliaSongLiked={isFoliaSongLiked}
              />
  
@@ -101,14 +140,17 @@ index 113338a8..5ff54b2e 100644
              <CommandPalette
                  activeIndex={commandPalette.activeIndex}
                  activePreview={commandPalette.activePreview}
-@@ -2986,7 +2978,6 @@ export default function App() {
+@@ -2986,8 +3003,9 @@ export default function App() {
                  isDaylight={isDaylight}
                  onClose={startupExperience.closeReleaseNotes}
              />
 -            <UserGuideModal theme={theme} />
              <PlaybackEntryViewPrompt theme={theme} />
++            {/* Folia Android: first-launch sign-in hint. */}
++            <AndroidLoginPrompt releaseNotesOpen={startupExperience.isReleaseNotesOpen} />
              <LocalFolderAccessPrompt theme={theme} />
              <QishuiRetiredPrompt />
+             {/* With 自动 AI 分词 on, segments a song that has no saved split by itself (issue #960). */}
 diff --git a/src/components/UnifiedPanel.tsx b/src/components/UnifiedPanel.tsx
 index 5816a030..53b142a9 100644
 --- a/src/components/UnifiedPanel.tsx
@@ -249,6 +291,132 @@ index ac2104e6..efe400a2 100644
  
  export const OPEN_HOTKEY_INDEX = buildOpenHotkeyIndex(ALL_COMMAND_PALETTE_COMMANDS);
  
+diff --git a/src/components/login/AndroidLoginPrompt.tsx b/src/components/login/AndroidLoginPrompt.tsx
+new file mode 100644
+index 00000000..17dcefde
+--- /dev/null
++++ b/src/components/login/AndroidLoginPrompt.tsx
+@@ -0,0 +1,120 @@
++// src/components/login/AndroidLoginPrompt.tsx
++// Folia Android: on the very first launch, after the release notes and the entry prompt are
++// dismissed, ask whether to sign in to a music account. Shown once (pref "login_prompt_done"),
++// skipped silently when an account is already signed in. "Sign in" opens the normal login window
++// (the platform column lets the listener pick NetEase / QQ / KuGou); "Not now" just closes.
++
++import React from 'react';
++import { useTranslation } from 'react-i18next';
++import { androidPref, isAndroidApp, setAndroidPref } from '../../utils/platform';
++import { openLoginWindow, useLoginWindowStore } from './loginWindowStore';
++import { usePlaybackEntryViewStore } from '../../stores/usePlaybackEntryViewStore';
++import { omni } from '../../services/onlineMusic/omni';
++import { useOnlineProviderAccountStore } from '../../stores/useOnlineProviderAccountStore';
++
++export const LOGIN_PROMPT_DONE_PREF = 'login_prompt_done';
++
++const anySignedIn = (): boolean => {
++    try {
++        if (omni.getProviderSummaries().some(provider => provider.requiresAccount !== false && provider.status === 'authenticated')) {
++            return true;
++        }
++        const accounts = useOnlineProviderAccountStore.getState().accounts;
++        return Object.values(accounts).some(account => Boolean(account) && account.status === 'authenticated');
++    } catch {
++        return false;
++    }
++};
++
++/** Whether every account-bearing source is still waiting for its first account read. */
++const accountsSettling = (): boolean => {
++    try {
++        const summaries = omni.getProviderSummaries().filter(provider => provider.availability.configured && provider.requiresAccount !== false);
++        if (summaries.length === 0) return false;
++        return summaries.every(provider => provider.status === 'unknown' || provider.hydration === 'loading');
++    } catch {
++        return false;
++    }
++};
++
++const AndroidLoginPrompt: React.FC<{ releaseNotesOpen?: boolean }> = ({ releaseNotesOpen }) => {
++    const { t } = useTranslation();
++    const entryPromptOpen = usePlaybackEntryViewStore(state => state.isPlaybackEntryViewPromptOpen);
++    const [open, setOpen] = React.useState(false);
++
++    React.useEffect(() => {
++        if (!isAndroidApp()) return undefined;
++        if (androidPref(LOGIN_PROMPT_DONE_PREF) === '1') return undefined;
++        const startedAt = Date.now();
++        let cancelled = false;
++        const check = () => {
++            if (cancelled) return;
++            if (androidPref(LOGIN_PROMPT_DONE_PREF) === '1') return;
++            if (anySignedIn()) {
++                setAndroidPref(LOGIN_PROMPT_DONE_PREF, '1');
++                return;
++            }
++            // Wait for the other first-launch dialogs and any window the listener opened first.
++            if (releaseNotesOpen || entryPromptOpen) return;
++            if (useLoginWindowStore.getState().isOpen) return;
++            try {
++                if (document.querySelector('.st-window,[role="dialog"],[aria-modal="true"]')) return;
++            } catch { /* ignore */ }
++            // Give the account reads a moment so an install that is already signed in is not asked.
++            if (accountsSettling() && Date.now() - startedAt < 8000) return;
++            setAndroidPref(LOGIN_PROMPT_DONE_PREF, '1');
++            setOpen(true);
++        };
++        const timer = window.setInterval(check, 600);
++        check();
++        return () => {
++            cancelled = true;
++            window.clearInterval(timer);
++        };
++    }, [releaseNotesOpen, entryPromptOpen]);
++
++    // A sign-in through the window that opened from here dismisses the prompt right away.
++    React.useEffect(() => {
++        if (!open) return undefined;
++        const check = () => { if (anySignedIn()) setOpen(false); };
++        const unsubscribe = useOnlineProviderAccountStore.subscribe(check);
++        check();
++        return unsubscribe;
++    }, [open]);
++
++    React.useEffect(() => {
++        if (!open) return undefined;
++        const onKey = (event: KeyboardEvent) => {
++            if (event.key === 'Escape') setOpen(false);
++        };
++        window.addEventListener('keydown', onKey);
++        return () => window.removeEventListener('keydown', onKey);
++    }, [open]);
++
++    if (!open) return null;
++
++    const goSignIn = (event: React.MouseEvent<HTMLButtonElement>) => {
++        setOpen(false);
++        openLoginWindow(null, event.currentTarget);
++    };
++    const skip = () => setOpen(false);
++
++    return (
++        <div className="folia-login-prompt" role="dialog" aria-modal="true" aria-labelledby="folia-login-prompt-title" data-testid="android-login-prompt">
++            <div className="folia-login-prompt-card">
++                <h2 id="folia-login-prompt-title" className="folia-login-prompt-title">{t('options.androidLoginPromptTitle')}</h2>
++                <p className="folia-login-prompt-desc">{t('options.androidLoginPromptDesc')}</p>
++                <div className="folia-login-prompt-actions">
++                    <button type="button" className="folia-login-prompt-skip" onClick={skip}>
++                        {t('options.androidLoginPromptSkip')}
++                    </button>
++                    <button type="button" className="folia-login-prompt-go" onClick={goSignIn}>
++                        {t('options.androidLoginPromptGo')}
++                    </button>
++                </div>
++            </div>
++        </div>
++    );
++};
++
++export default AndroidLoginPrompt;
 diff --git a/src/components/modal/SettingsModal.tsx b/src/components/modal/SettingsModal.tsx
 index 7bb715bb..f857ae5e 100644
 --- a/src/components/modal/SettingsModal.tsx
@@ -662,18 +830,32 @@ index f00f7abd..88c1d0e1 100644
                      id: section.id,
                      icon: section.icon,
 diff --git a/src/components/modal/settings/pages/GeneralPage.tsx b/src/components/modal/settings/pages/GeneralPage.tsx
-index 0bcd5397..cc697353 100644
+index 0bcd5397..f105ebee 100644
 --- a/src/components/modal/settings/pages/GeneralPage.tsx
 +++ b/src/components/modal/settings/pages/GeneralPage.tsx
-@@ -11,6 +11,7 @@ import { Button, Group, Reveal, Row, Segmented, Select, Toggle, option, type Set
+@@ -11,6 +11,14 @@ import { Button, Group, Reveal, Row, Segmented, Select, Toggle, option, type Set
  import { FoundUpdateRow } from './FoundUpdateRow';
  import { ChinaDrivesRow } from './ChinaDrivesRow';
  import { useSettingsPage } from './settingsPageContext';
 +import { isAndroidApp } from '../../../../utils/platform';
++import type { ProviderAccountSummary } from '../../../../types/onlineMusic';
++import { omni } from '../../../../services/onlineMusic/omni';
++import { useOnlineProviderAccountStore } from '../../../../stores/useOnlineProviderAccountStore';
++import { providerDisplayName } from '../../../../i18n/providerName';
++import { openLoginWindow } from '../../../login/loginWindowStore';
++import { rowStatus } from '../../../login/platformRows';
++import { PlatformMark } from '../../../login/PlatformMark';
  
  // src/components/modal/settings/pages/GeneralPage.tsx
  // The 通用 page: the interface language, what the app does when it starts and how its window
-@@ -26,7 +27,7 @@ const O = {
+@@ -21,12 +29,14 @@ const LANGUAGE: SettingsGroupDef = { id: 'languageSettings', titleKey: 'options.
+ const LAUNCH: SettingsGroupDef = { id: 'labWindowAndTools', titleKey: 'options.settingsHeadingLaunch' };
+ const UPDATE: SettingsGroupDef = { id: 'updateCheck', titleKey: 'options.updateCheck', electronOnly: true };
+ const PONDER: SettingsGroupDef = { id: 'ponderHints', titleKey: 'options.ponderHints' };
++// Folia Android: music-account sign-in from Settings (General page).
++const ACCOUNTS: SettingsGroupDef = { id: 'androidMusicAccounts', titleKey: 'options.settingsHeadingAndroidAccounts', available: () => isAndroidApp() };
+ 
+ const O = {
      language: option(LANGUAGE, 'appLanguage', 'options.appLanguage'),
      autoPlay: option(LAUNCH, 'autoPlayOnLaunch', 'options.autoPlayOnLaunch'),
      openPlayer: option(LAUNCH, 'openPlayerOnLaunch', 'options.openPlayerOnLaunch', { electronOnly: true }),
@@ -682,7 +864,85 @@ index 0bcd5397..cc697353 100644
      updateCheck: option(UPDATE, 'enableUpdateCheck', 'options.enableUpdateCheck'),
      autoUpdate: option(UPDATE, 'enableAutoUpdate', 'options.enableAutoUpdate'),
      updateChannel: option(UPDATE, 'updateChannel', 'options.updateChannel'),
-@@ -95,9 +96,11 @@ const GeneralPage: React.FC = () => {
+@@ -34,7 +44,76 @@ const O = {
+     ponderTouchButton: option(PONDER, 'ponderTouchButton', 'options.ponderTouchButton'),
+ };
+ 
+-export const OPTIONS: SettingsOptionDef[] = Object.values(O);
++const ACC = {
++    accounts: option(ACCOUNTS, 'androidMusicAccounts', 'options.androidMusicAccounts', { available: () => isAndroidApp() }),
++};
++
++export const OPTIONS: SettingsOptionDef[] = [...Object.values(O), ...Object.values(ACC)];
++
++/**
++ * Folia Android: 音乐账号 group — one row per account-bearing source (NetEase / QQ / KuGou),
++ * showing its sign-in state and opening the normal login window on that platform (QR, form,
++ * account switch and sign-out all live there).
++ */
++const AndroidMusicAccountsRows: React.FC = () => {
++    const { t } = useTranslation();
++    const [, setTick] = React.useState(0);
++    React.useEffect(() => {
++        const bump = () => setTick(value => value + 1);
++        const offProviders = omni.subscribeProviders(bump);
++        const offAccounts = useOnlineProviderAccountStore.subscribe(bump);
++        return () => {
++            offProviders();
++            offAccounts();
++        };
++    }, []);
++    let providers: ProviderAccountSummary[] = [];
++    try {
++        providers = omni.getProviderSummaries().filter(provider => (
++            provider.availability.configured
++            && provider.availability.reason !== 'runtime-unavailable'
++            && provider.requiresAccount !== false
++        ));
++    } catch {
++        providers = [];
++    }
++    return (
++        <Group def={ACCOUNTS}>
++            <Row option={ACC.accounts} hint={t('options.androidMusicAccountsDesc')} />
++            {providers.map(provider => {
++                const status = rowStatus(provider);
++                const name = providerDisplayName(t, provider, provider.providerId);
++                const hint = status === 'signed-in' && provider.user
++                    ? t('options.androidAccountSignedInAs', { name: provider.user.nickname || name })
++                    : status === 'ran-out'
++                        ? t('options.androidAccountExpired')
++                        : status === 'checking'
++                            ? t('options.androidAccountChecking')
++                            : t('options.androidAccountSignedOut');
++                return (
++                    <Row
++                        key={provider.providerId}
++                        label={(
++                            <span className="inline-flex items-center gap-2">
++                                <PlatformMark providerId={provider.providerId} label={name} size={18} ranOut={status === 'ran-out'} />
++                                {name}
++                            </span>
++                        )}
++                        hint={hint}
++                    >
++                        <Button variant={status === 'signed-in' ? 'quiet' : undefined} onClick={() => openLoginWindow(provider.providerId)}>
++                            {status === 'signed-in'
++                                ? t('options.androidAccountSwitch')
++                                : status === 'ran-out'
++                                    ? t('options.androidAccountRelogin')
++                                    : t('options.androidAccountLogin')}
++                        </Button>
++                    </Row>
++                );
++            })}
++        </Group>
++    );
++};
+ 
+ const GeneralPage: React.FC = () => {
+     const { t, i18n } = useTranslation();
+@@ -95,11 +174,15 @@ const GeneralPage: React.FC = () => {
                          <Toggle checked={openPlayerOnLaunch} onChange={onToggleOpenPlayerOnLaunch} />
                      </Row>
                  )}
@@ -696,8 +956,12 @@ index 0bcd5397..cc697353 100644
 +                )}
              </Group>
  
++            {isAndroidApp() && <AndroidMusicAccountsRows />}
++
              {isElectron && (
-@@ -154,22 +157,6 @@ const GeneralPage: React.FC = () => {
+                 <Group
+                     def={UPDATE}
+@@ -154,22 +237,6 @@ const GeneralPage: React.FC = () => {
                  </Group>
              )}
  
@@ -773,7 +1037,7 @@ index e98c8a4f..ba3520a0 100644
              </Group>
  
 diff --git a/src/components/modal/settings/pages/HelpPage.tsx b/src/components/modal/settings/pages/HelpPage.tsx
-index 63b31a89..f49dd2c2 100644
+index 63b31a89..e85ff11a 100644
 --- a/src/components/modal/settings/pages/HelpPage.tsx
 +++ b/src/components/modal/settings/pages/HelpPage.tsx
 @@ -1,9 +1,8 @@
@@ -831,7 +1095,7 @@ index 63b31a89..f49dd2c2 100644
  
  /** Two columns that become one where a column would be narrower than 280px. */
  const COLUMNS_CLASS = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-x-3';
-@@ -89,6 +102,96 @@ const KeyRow: React.FC<KeyRowProps> = ({ label, withPrimaryModifier, keys }) =>
+@@ -89,6 +102,114 @@ const KeyRow: React.FC<KeyRowProps> = ({ label, withPrimaryModifier, keys }) =>
      </div>
  );
  
@@ -870,10 +1134,28 @@ index 63b31a89..f49dd2c2 100644
 +    return parts.join(' · ');
 +};
 +
-+/** The calendar build number of an Android version ("0.8.4-android.24" -> 24); 0 when absent. */
-+const androidBuildNumber = (version: string | undefined): number => {
-+    const match = /-android\.(\d+)/.exec(version || '');
-+    return match ? Number(match[1]) : 0;
++/** Numeric parts of a version string ("v1.0.0" -> [1, 0, 0]; "0.8.4-android.29" -> [0, 8, 4, 29]); [] when none. */
++const versionParts = (value: string | undefined): number[] => {
++    const text = String(value || '').trim().replace(/^v/i, '');
++    const main = /(\d+(?:\.\d+)*)/.exec(text);
++    const parts = main ? main[1].split('.').map(Number) : [];
++    const build = /-android\.(\d+)/.exec(text);
++    if (build) parts.push(Number(build[1]));
++    return parts;
++};
++
++/** Whether release tag `latest` is newer than the installed version `current` (left to right; missing parts are 0). */
++const isNewerVersion = (latest: string | undefined, current: string | undefined): boolean => {
++    const a = versionParts(latest);
++    const b = versionParts(current);
++    if (a.length === 0) return false;
++    const length = Math.max(a.length, b.length);
++    for (let index = 0; index < length; index += 1) {
++        const x = a[index] ?? 0;
++        const y = b[index] ?? 0;
++        if (x !== y) return x > y;
++    }
++    return false;
 +};
 +
 +type UpdateCheck =
@@ -928,7 +1210,7 @@ index 63b31a89..f49dd2c2 100644
  type HelpPageProps = {
      onOpenReleaseNotes: () => void;
      /** Opens the 遇到问题？ dialog. */
-@@ -97,8 +200,53 @@ type HelpPageProps = {
+@@ -97,8 +218,53 @@ type HelpPageProps = {
      onProjectLabelClick: () => void;
  };
  
@@ -968,9 +1250,9 @@ index 63b31a89..f49dd2c2 100644
 +            };
 +            const tag = String(data.tag_name || '').trim();
 +            if (!tag) throw new Error('release without tag');
-+            const current = androidBuildNumber(info.version);
-+            const latest = androidBuildNumber(tag);
-+            if (current > 0 && latest <= current) {
++            // Compare the release tag with this install's version by number (v1.0.0, v1.0.1, ...);
++            // old-style tags (v0.8.4-android.30) still compare correctly against both old and 1.x versions.
++            if (!isNewerVersion(tag, info.version)) {
 +                setUpdate({ phase: 'latest', tag });
 +                return;
 +            }
@@ -983,7 +1265,7 @@ index 63b31a89..f49dd2c2 100644
  
      return (
          <>
-@@ -110,17 +258,92 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+@@ -110,17 +276,92 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
                      line={t('help.releaseNotesDescription')}
                      onClick={onOpenReleaseNotes}
                  />
@@ -1083,7 +1365,7 @@ index 63b31a89..f49dd2c2 100644
              <div className={`${COLUMNS_CLASS} mt-2 gap-y-2`}>
                  <div>
                      <Group def={SHORTCUTS}>
-@@ -144,7 +367,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+@@ -144,7 +385,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
              </div>
  
              <Group def={SUPPORT} bare>
@@ -1092,7 +1374,7 @@ index 63b31a89..f49dd2c2 100644
                  <Row label={iconLabel(MessageCircle, t('help.joinDiscord'))} onClick={openDiscordInvite} />
                  {/* A QQ group has no link that opens it: the row gives its number to copy. */}
                  <Row label={iconLabel(Users, t('help.communityQq'))}>
-@@ -168,7 +391,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
+@@ -168,7 +409,7 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
                  <Row
                      label={(
                          // The settings window counts the clicks and shows the cat at the seventh.
@@ -1155,10 +1437,17 @@ index 48caf126..f1f7ce05 100644
      );
  };
 diff --git a/src/components/modal/settings/pages/PlaybackPage.tsx b/src/components/modal/settings/pages/PlaybackPage.tsx
-index c696654e..bc6b0b84 100644
+index c696654e..992e621b 100644
 --- a/src/components/modal/settings/pages/PlaybackPage.tsx
 +++ b/src/components/modal/settings/pages/PlaybackPage.tsx
-@@ -7,9 +7,13 @@ import { transitionCapabilities } from '../../../../services/automix/stems';
+@@ -1,5 +1,6 @@
+ import React from 'react';
+ import { useTranslation } from 'react-i18next';
++import { ClipboardCopy, RotateCcw, X } from 'lucide-react';
+ import { useShallow } from 'zustand/react/shallow';
+ import { CROSSFADE_MAX_SEC, CROSSFADE_MIN_SEC } from '../../../../services/automix/crossfadePlanner';
+ import { modelsPresent, subscribeModelAvailability } from '../../../../services/analysis/modelAvailability';
+@@ -7,13 +8,24 @@ import { transitionCapabilities } from '../../../../services/automix/stems';
  import { announceTransition, type TransitionRenderer } from '../../../../services/automix/transitionCue';
  import { canAnalyseTracks } from '../../../../services/automix/transitionStrategy';
  import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore';
@@ -1173,7 +1462,18 @@ index c696654e..bc6b0b84 100644
  import { Button, Chips, Group, Reveal, Row, Segmented, Slider, Status, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
  import AudioOutputDeviceRow from './AudioOutputDeviceRow';
  import HifiSettings, { HIFI_OPTIONS } from './hifi/HifiSettings';
-@@ -23,6 +27,10 @@ import { useSettingsPage } from './settingsPageContext';
+ import { useSettingsPage } from './settingsPageContext';
++import { getSongArtistLabel } from '../../../../services/onlineMusic/songMetadata';
++import { usePlayHistoryStore } from '../../../../stores/usePlayHistoryStore';
++import { selectDisplayLyrics, selectDisplaySong, usePlaybackStore } from '../../../../stores/usePlaybackStore';
++import { currentTime } from '../../../../stores/motionSignals';
++import { pickLyricLines } from '../../../../hooks/useAndroidExtras';
++import { androidLyricsOverlayBridge, useLyricsOverlayEnabled } from '../../../../hooks/useAndroidLyricsOverlay';
++import Sheet, { SheetButton } from '../../../shared/Sheet';
+ 
+ // src/components/modal/settings/pages/PlaybackPage.tsx
+ // The 播放控制 page: (desktop app) which engine plays local and Navidrome songs, Web Audio or mpv,
+@@ -23,6 +35,11 @@ import { useSettingsPage } from './settingsPageContext';
  const TRANSITION: SettingsGroupDef = { id: 'transitionSettings', titleKey: 'options.transitionSettings' };
  const SOUND: SettingsGroupDef = { id: 'audioOutputSettings', titleKey: 'options.settingsHeadingSound' };
  const BEHAVIOR: SettingsGroupDef = { id: 'queueSettings', titleKey: 'options.settingsHeadingPlaybackBehavior' };
@@ -1181,10 +1481,11 @@ index c696654e..bc6b0b84 100644
 +// shared with the desktop app; this one is drawn only inside the Android WebView.
 +const PHONE: SettingsGroupDef = { id: 'androidPhoneSettings', titleKey: 'options.settingsHeadingAndroidPhone', available: () => isAndroidApp() };
 +const BACKUP: SettingsGroupDef = { id: 'androidBackupSettings', titleKey: 'options.settingsHeadingAndroidBackup', available: () => isAndroidApp() };
++const LYRICS: SettingsGroupDef = { id: 'androidLyricsDesktopSettings', titleKey: 'options.settingsHeadingAndroidLyrics', available: () => isAndroidApp() };
  
  const O = {
      transition: option(TRANSITION, 'transitionEnable', 'options.transitionEnable'),
-@@ -44,7 +52,223 @@ const O = {
+@@ -44,7 +61,234 @@ const O = {
      voiceInputPause: option(BEHAVIOR, 'voiceInputPause', 'options.voiceInputPause', { electronOnly: true, available: () => runsOnWindows() }),
  };
  
@@ -1200,6 +1501,17 @@ index c696654e..bc6b0b84 100644
 +    volumeKeySkip: option(PHONE, 'androidVolumeKeySkip', 'options.androidVolumeKeySkip', { available: () => isAndroidApp() }),
 +    sleepTimerPresets: option(PHONE, 'androidSleepTimerPresets', 'options.androidSleepTimerPresets', { available: () => isAndroidApp() }),
 +    sleepAfterTrack: option(PHONE, 'androidSleepAfterTrack', 'options.androidSleepAfterTrack', { available: () => isAndroidApp() }),
++    playHistory: option(PHONE, 'androidPlayHistory', 'options.androidPlayHistory', { available: () => isAndroidApp() }),
++    lyricsOverlay: option(LYRICS, 'androidLyricsOverlay', 'options.androidLyricsOverlay', { available: () => isAndroidApp() }),
++    lyricsFont: option(LYRICS, 'androidLyricsFont', 'options.androidLyricsFont', { available: () => isAndroidApp() }),
++    lyricsColor: option(LYRICS, 'androidLyricsColor', 'options.androidLyricsColor', { available: () => isAndroidApp() }),
++    lyricsSize: option(LYRICS, 'androidLyricsSize', 'options.androidLyricsSize', { available: () => isAndroidApp() }),
++    lyricsNext: option(LYRICS, 'androidLyricsNext', 'options.androidLyricsNext', { available: () => isAndroidApp() }),
++    lyricsReset: option(LYRICS, 'androidLyricsReset', 'options.androidLyricsReset', { available: () => isAndroidApp() }),
++    lyricsCopy: option(LYRICS, 'androidLyricsCopy', 'options.androidLyricsCopy', { available: () => isAndroidApp() }),
++    capsuleLyrics: option(LYRICS, 'androidCapsuleLyrics', 'options.androidCapsuleLyrics', { available: () => isAndroidApp() }),
++    keepScreenOn: option(PHONE, 'androidKeepScreenOn', 'options.androidKeepScreenOn', { available: () => isAndroidApp() }),
++    gestures: option(PHONE, 'androidPlayerGestures', 'options.androidPlayerGestures', { available: () => isAndroidApp() }),
 +};
 +
 +const B = {
@@ -1409,7 +1721,274 @@ index c696654e..bc6b0b84 100644
  
  /**
   * The pass an animation chip plays when it is switched on: a ten-second blend at 120 BPM, addressed
-@@ -91,6 +315,12 @@ const PlaybackPage: React.FC = () => {
+@@ -54,6 +298,266 @@ const previewCue = (renderer: TransitionRenderer) => (
+     { seconds: 10, crossover: 0.55, periodSec: 0.5, preview: renderer } as const
+ );
+ 
++
++// ---------------------------------------------------------------- Folia-mobile: desktop lyrics, play history
++
++type LyricsOverlayStyle = { font: string; color: string; size: string };
++
++// The desktop-lyrics style choices mirror the player's lyric animation styles (the same names and
++// the same order as the style picker on the player page); the native overlay gives each one its
++// own typeface, letter spacing and glow.
++const LYRICS_STYLES = [
++    { value: 'tune', labelKey: 'ui.visualizerTune' },
++    { value: 'sonnet', labelKey: 'ui.visualizerSonnet' },
++    { value: 'tempera', labelKey: 'ui.visualizerTempera' },
++    { value: 'lumiere', labelKey: 'ui.visualizerLumiere' },
++    { value: 'hanabi', labelKey: 'ui.visualizerHanabi' },
++    { value: 'machi', labelKey: 'ui.visualizerMachi' },
++    { value: 'nebbia', labelKey: 'ui.visualizerNebbia' },
++    { value: 'metaphor', labelKey: 'ui.visualizerMetaphor' },
++    { value: 'classic', labelKey: 'ui.visualizerClassic' },
++    { value: 'cadenza', labelKey: 'ui.visualizerCadenze' },
++    { value: 'partita', labelKey: 'ui.visualizerPartita' },
++    { value: 'fume', labelKey: 'ui.visualizerFume' },
++    { value: 'tilt', labelKey: 'ui.visualizerTilt' },
++    { value: 'claddagh', labelKey: 'ui.visualizerCladdagh' },
++    { value: 'monet', labelKey: 'ui.visualizerMonet' },
++    { value: 'pendolo', labelKey: 'ui.visualizerPendolo' },
++    { value: 'cappella', labelKey: 'ui.visualizerCappella' },
++    { value: 'diorama', labelKey: 'ui.visualizerDiorama' },
++    { value: 'still', labelKey: 'ui.visualizerStill' },
++] as const;
++const LYRICS_COLORS = ['white', 'yellow', 'pink', 'cyan', 'green'] as const;
++const LYRICS_SIZES = ['s', 'm', 'l', 'xl'] as const;
++const DEFAULT_LYRICS_STYLE = 'classic';
++// Older builds stored generic font names; keep the nearest style so saved choices still apply.
++const LEGACY_LYRICS_STYLE_ALIASES: Record<string, string> = {
++    sans: 'classic', light: 'lumiere', heavy: 'diorama', serif: 'sonnet', mono: 'pendolo',
++};
++
++const readLyricsOverlayStyle = (): LyricsOverlayStyle => {
++    const fallback: LyricsOverlayStyle = { font: DEFAULT_LYRICS_STYLE, color: 'white', size: 'm' };
++    try {
++        const parsed = JSON.parse(androidPref('lyrics_overlay_style') || '{}') as Partial<LyricsOverlayStyle>;
++        const rawFont = String(parsed.font ?? '');
++        const font = LYRICS_STYLES.some(option => option.value === rawFont)
++            ? rawFont
++            : (LEGACY_LYRICS_STYLE_ALIASES[rawFont] ?? fallback.font);
++        return {
++            font,
++            color: (LYRICS_COLORS as readonly string[]).includes(String(parsed.color)) ? String(parsed.color) : fallback.color,
++            size: (LYRICS_SIZES as readonly string[]).includes(String(parsed.size)) ? String(parsed.size) : fallback.size,
++        };
++    } catch {
++        return fallback;
++    }
++};
++
++/** The line the desktop lyrics show right now (for copying): current lyric, else "song - artist". */
++const currentLyricForCopy = (): string => {
++    try {
++        const state = usePlaybackStore.getState();
++        const { current } = pickLyricLines(selectDisplayLyrics(state), currentTime.get());
++        if (current) return current;
++        const song = selectDisplaySong(state);
++        if (!song) return '';
++        const artist = getSongArtistLabel(song);
++        return artist ? `${song.name} - ${artist}` : String(song.name ?? '');
++    } catch {
++        return '';
++    }
++};
++
++const copyToClipboard = (text: string): boolean => {
++    try {
++        const bridge = androidLyricsOverlayBridge();
++        if (bridge && typeof bridge.copyText === 'function') {
++            bridge.copyText(text);
++            return true;
++        }
++    } catch { /* ignore */ }
++    try {
++        void navigator.clipboard?.writeText?.(text);
++        return true;
++    } catch {
++        return false;
++    }
++};
++
++/** The 桌面歌词 group: overlay switch, style (same names as the player's lyric styles), colour, size,
++ *  next-line switch, position reset and copying the current line. */
++const AndroidLyricsOverlayRows: React.FC = () => {
++    const { t } = useTranslation();
++    const [enabled, toggleOverlay] = useLyricsOverlayEnabled();
++    const [style, setStyle] = React.useState<LyricsOverlayStyle>(readLyricsOverlayStyle);
++    const [showNext, setShowNext] = useAndroidSwitch('lyrics_overlay_next', true);
++
++    const updateStyle = (patch: Partial<LyricsOverlayStyle>) => {
++        const next = { ...style, ...patch };
++        setStyle(next);
++        const json = JSON.stringify(next);
++        try {
++            const bridge = androidLyricsOverlayBridge();
++            if (bridge && typeof bridge.setLyricsOverlayStyle === 'function') bridge.setLyricsOverlayStyle(json);
++            else setAndroidPref('lyrics_overlay_style', json);
++        } catch { /* ignore */ }
++    };
++
++    const handleToggle = (next: boolean) => {
++        if (next) {
++            try {
++                const bridge = androidLyricsOverlayBridge();
++                if (bridge && typeof bridge.setLyricsOverlay === 'function'
++                    && typeof bridge.hasLyricsOverlayPermission === 'function'
++                    && !bridge.hasLyricsOverlayPermission()) {
++                    setStatusMessage({ type: 'info', text: t('options.androidLyricsOverlayPermissionHint') });
++                }
++            } catch { /* ignore */ }
++        }
++        toggleOverlay(next);
++    };
++
++    const handleResetPosition = () => {
++        try {
++            androidLyricsOverlayBridge()?.resetLyricsOverlayPosition?.();
++        } catch { /* ignore */ }
++        setStatusMessage({ type: 'success', text: t('options.androidLyricsResetDone') });
++    };
++
++    const handleCopy = () => {
++        const text = currentLyricForCopy();
++        if (!text) {
++            setStatusMessage({ type: 'info', text: t('options.androidLyricsCopyEmpty') });
++            return;
++        }
++        copyToClipboard(text);
++        const shown = text.length > 18 ? `${text.slice(0, 18)}…` : text;
++        setStatusMessage({ type: 'success', text: t('options.androidLyricsCopied', { text: shown }) });
++    };
++
++    return (
++        <>
++            <Row option={P.lyricsOverlay} hint={t('options.androidLyricsOverlayDesc')}>
++                <Toggle checked={enabled} onChange={handleToggle} />
++            </Row>
++            <Row sub option={P.lyricsFont} hint={t('options.androidLyricsFontDesc')}>
++                <Chips
++                    items={LYRICS_STYLES.map(option => ({
++                        id: `androidLyricsFont-${option.value}`,
++                        label: t(option.labelKey),
++                        checked: style.font === option.value,
++                        onChange: () => updateStyle({ font: option.value }),
++                    }))}
++                />
++            </Row>
++            <Row sub option={P.lyricsColor}>
++                <Chips
++                    items={LYRICS_COLORS.map(color => ({
++                        id: `androidLyricsColor-${color}`,
++                        label: t(`options.androidLyricsColor_${color}`),
++                        checked: style.color === color,
++                        onChange: () => updateStyle({ color }),
++                    }))}
++                />
++            </Row>
++            <Row sub option={P.lyricsSize}>
++                <Chips
++                    items={LYRICS_SIZES.map(size => ({
++                        id: `androidLyricsSize-${size}`,
++                        label: t(`options.androidLyricsSize_${size}`),
++                        checked: style.size === size,
++                        onChange: () => updateStyle({ size }),
++                    }))}
++                />
++            </Row>
++            <Row sub option={P.lyricsNext} hint={t('options.androidLyricsNextDesc')}>
++                <Toggle checked={showNext} onChange={setShowNext} />
++            </Row>
++            <Row sub option={P.lyricsReset} hint={t('options.androidLyricsResetDesc')}>
++                <Button icon={RotateCcw} onClick={handleResetPosition}>{t('options.androidLyricsResetBtn')}</Button>
++            </Row>
++            <Row sub option={P.lyricsCopy} hint={t('options.androidLyricsCopyDesc')}>
++                <Button icon={ClipboardCopy} onClick={handleCopy}>{t('options.androidLyricsCopyBtn')}</Button>
++            </Row>
++        </>
++    );
++};
++
++const formatHistoryTime = (timestamp: number): string => {
++    const date = new Date(timestamp);
++    const now = new Date();
++    const pad = (n: number) => String(n).padStart(2, '0');
++    const hm = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
++    return date.toDateString() === now.toDateString()
++        ? hm
++        : `${date.getMonth() + 1}/${date.getDate()} ${hm}`;
++};
++
++/** 播放历史 row and its sheet: the recent songs, tap to play again, per-song remove and clear all. */
++const AndroidPlayHistoryRow: React.FC = () => {
++    const { t } = useTranslation();
++    const entries = usePlayHistoryStore(state => state.entries);
++    const [open, setOpen] = React.useState(false);
++    return (
++        <>
++            <Row option={P.playHistory} hint={t('options.androidPlayHistoryDesc')}>
++                <Button variant="quiet" onClick={() => setOpen(true)}>
++                    {t('options.androidPlayHistoryOpen', { count: entries.length })}
++                </Button>
++            </Row>
++            <Sheet
++                isOpen={open}
++                onClose={() => setOpen(false)}
++                size="m"
++                title={t('options.androidPlayHistoryTitle')}
++                subtitle={entries.length > 0 ? t('options.androidPlayHistorySubtitle', { count: entries.length }) : undefined}
++                footer={(
++                    <>
++                        {entries.length > 0 && (
++                            <SheetButton onClick={() => usePlayHistoryStore.getState().clear()}>
++                                {t('options.androidPlayHistoryClear')}
++                            </SheetButton>
++                        )}
++                        <SheetButton onClick={() => setOpen(false)}>{t('ui.close')}</SheetButton>
++                    </>
++                )}
++            >
++                {entries.length === 0 ? (
++                    <p className="px-1 py-8 text-center text-xs leading-5 text-[color:var(--st-t3)]">
++                        {t('options.androidPlayHistoryEmpty')}
++                    </p>
++                ) : (
++                    <div className="overflow-hidden rounded-xl shadow-[0_0_0_1px_var(--st-line)]">
++                        {entries.map(entry => (
++                            <div key={`${entry.key}-${entry.playedAt}`} className="st-row relative flex items-center gap-2 py-2 pl-4 pr-2">
++                                <button
++                                    type="button"
++                                    onClick={() => {
++                                        usePlayHistoryStore.getState().requestReplay(entry.song);
++                                        setOpen(false);
++                                    }}
++                                    className="st-focus-inside min-w-0 flex-1 rounded-lg py-1 text-left"
++                                >
++                                    <div className="truncate text-sm leading-5 text-[color:var(--st-t1)]">{entry.song.name}</div>
++                                    <div className="mt-0.5 truncate text-xs leading-[16px] text-[color:var(--st-t3)]">
++                                        {getSongArtistLabel(entry.song)} · {formatHistoryTime(entry.playedAt)}
++                                    </div>
++                                </button>
++                                <Button
++                                    variant="quiet"
++                                    icon={X}
++                                    tip={t('options.androidPlayHistoryRemove')}
++                                    onClick={() => usePlayHistoryStore.getState().remove(entry.key)}
++                                />
++                            </div>
++                        ))}
++                    </div>
++                )}
++            </Sheet>
++        </>
++    );
++};
++
+ const PlaybackPage: React.FC = () => {
+     const { t } = useTranslation();
+     const { isElectron, viewProps } = useSettingsPage();
+@@ -91,6 +595,15 @@ const PlaybackPage: React.FC = () => {
      })));
      const preventSleep = useDesktopSettingsStore(state => state.preventDisplaySleepDuringPlayback);
      const setPreventSleep = useDesktopSettingsStore(state => state.handleTogglePreventDisplaySleepDuringPlayback);
@@ -1417,12 +1996,15 @@ index c696654e..bc6b0b84 100644
 +    const [shakeSkip, setShakeSkip] = useAndroidSwitch('shake_skip', false);
 +    const [statusOverlay, setStatusOverlay] = useAndroidSwitch('status_overlay', false);
 +    const [volumeKeySkip, setVolumeKeySkip] = useAndroidSwitch('volume_key_skip', false);
++    const [keepScreenOn, setKeepScreenOn] = useAndroidSwitch('keep_screen_on', true);
++    const [gestures, setGestures] = useAndroidSwitch('player_gestures', true);
++    const [capsuleLyrics, setCapsuleLyrics] = useAndroidSwitch('capsule_lyrics', false);
 +    const playbackSpeed = usePlaybackSpeedStore(state => state.playbackSpeed);
 +    const setPlaybackSpeed = usePlaybackSpeedStore(state => state.handleSetPlaybackSpeed);
  
      // Asked on every render, not kept: whether the models are on disk can change while the page is
      // open, and the subscription below only makes the page render again when it does.
-@@ -251,6 +481,36 @@ const PlaybackPage: React.FC = () => {
+@@ -251,6 +764,51 @@ const PlaybackPage: React.FC = () => {
                      </Row>
                  )}
              </Group>
@@ -1440,6 +2022,12 @@ index c696654e..bc6b0b84 100644
 +                            }))}
 +                        />
 +                    </Row>
++                    <Row option={P.keepScreenOn} hint={t('options.androidKeepScreenOnDesc')}>
++                        <Toggle checked={keepScreenOn} onChange={setKeepScreenOn} />
++                    </Row>
++                    <Row option={P.gestures} hint={t('options.androidPlayerGesturesDesc')}>
++                        <Toggle checked={gestures} onChange={setGestures} />
++                    </Row>
 +                    <Row option={P.unplugPause} hint={t('options.androidUnplugPauseDesc')}>
 +                        <Toggle checked={unplugPause} onChange={setUnplugPause} />
 +                    </Row>
@@ -1452,6 +2040,15 @@ index c696654e..bc6b0b84 100644
 +                    <AndroidMediaVolumeRow />
 +                    <Row option={P.volumeKeySkip} hint={t('options.androidVolumeKeySkipDesc')}>
 +                        <Toggle checked={volumeKeySkip} onChange={setVolumeKeySkip} />
++                    </Row>
++                    <AndroidPlayHistoryRow />
++                </Group>
++            )}
++            {isAndroidApp() && (
++                <Group def={LYRICS}>
++                    <AndroidLyricsOverlayRows />
++                    <Row option={P.capsuleLyrics} hint={t('options.androidCapsuleLyricsDesc')}>
++                        <Toggle checked={capsuleLyrics} onChange={setCapsuleLyrics} />
 +                    </Row>
 +                </Group>
 +            )}
@@ -1688,6 +2285,55 @@ index 629600b0..0bbea600 100644
                  <Reveal when={video.enabled}>
                      <Row sub option={O.videoUrl} hint={t('options.videoLayerUrlDesc')}>
                          <TextField
+diff --git a/src/components/panelTab/SourceTab.tsx b/src/components/panelTab/SourceTab.tsx
+index 5e8a0587..caeeb31f 100644
+--- a/src/components/panelTab/SourceTab.tsx
++++ b/src/components/panelTab/SourceTab.tsx
+@@ -11,6 +11,10 @@ import { PanelButton } from './shell/PanelButton';
+ import { PanelIconButton } from './shell/PanelIconButton';
+ import { PanelRow } from './shell/PanelRow';
+ import { Segments } from './shell/Segments';
++import { Toggle } from '../modal/settings/kit';
++import { isAndroidApp } from '../../utils/platform';
++import { androidLyricsOverlayBridge, useLyricsOverlayEnabled } from '../../hooks/useAndroidLyricsOverlay';
++import { setStatusMessage } from '../../stores/useStatusMessageStore';
+ 
+ // src/components/panelTab/SourceTab.tsx
+ // The panel tab that follows the playing song, as one layout for every kind of song, in groups by
+@@ -72,9 +76,33 @@ export const SourceTab = <K extends string>({
+     isDaylight,
+ }: SourceTabProps<K>): React.ReactElement => {
+     const { t } = useTranslation();
++    // Folia Android: the desktop-lyrics overlay switch lives in the player's 歌词 tab, so it can be
++    // toggled right where the lyrics are; the capsule / notification action drives the same state.
++    const [overlayOn, toggleOverlay] = useLyricsOverlayEnabled();
++    const handleOverlayToggle = (next: boolean) => {
++        if (next) {
++            try {
++                const bridge = androidLyricsOverlayBridge();
++                if (bridge && typeof bridge.setLyricsOverlay === 'function'
++                    && typeof bridge.hasLyricsOverlayPermission === 'function'
++                    && !bridge.hasLyricsOverlayPermission()) {
++                    setStatusMessage({ type: 'info', text: t('options.androidLyricsOverlayPermissionHint') });
++                }
++            } catch { /* ignore */ }
++        }
++        toggleOverlay(next);
++    };
+ 
+     return (
+         <div>
++            {isAndroidApp() && (
++                <>
++                    <PanelRow label={t('options.androidLyricsOverlay')} hint={t('options.androidLyricsPanelHint')}>
++                        <Toggle checked={overlayOn} onChange={handleOverlayToggle} />
++                    </PanelRow>
++                    <GroupLine />
++                </>
++            )}
+             <PanelRow label={t('localMusic.lyrics')} hint={lyricHint}>
+                 {onClearLyrics && (
+                     <PanelIconButton size="s" label={t('localMusic.delete')} onClick={onClearLyrics}>
 diff --git a/src/components/panelTab/shell/PanelShell.tsx b/src/components/panelTab/shell/PanelShell.tsx
 index 229961af..6a3c1031 100644
 --- a/src/components/panelTab/shell/PanelShell.tsx
@@ -2065,6 +2711,357 @@ index 977899cb..ac8ee794 100644
                  {!naming && count > 0 && (
                      <button
                          ref={searchButtonRef}
+diff --git a/src/hooks/useAndroidExtras.ts b/src/hooks/useAndroidExtras.ts
+new file mode 100644
+index 00000000..f78584ca
+--- /dev/null
++++ b/src/hooks/useAndroidExtras.ts
+@@ -0,0 +1,130 @@
++// src/hooks/useAndroidExtras.ts
++// Folia Android extras that only make sense inside the APK (the page checks for the FoliaAndroid
++// bridge first, so the desktop web build does nothing):
++//
++//  - useAndroidPlayHistoryRecorder: adds every song that starts playing to the phone's play history.
++//  - useAndroidLyricsBridge:      sends the current and next lyric lines to the native side, which
++//                                 draws them in the desktop-lyrics overlay window.
++
++import { useEffect } from 'react';
++import { PlayerState } from '../types';
++import type { LyricData } from '../types';
++import { currentTime } from '../stores/motionSignals';
++import { selectDisplayLyrics, selectDisplayPlayerState, selectDisplaySong, usePlaybackStore } from '../stores/usePlaybackStore';
++import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
++import { getSongArtistLabel } from '../services/onlineMusic/songMetadata';
++import { usePlayHistoryStore } from '../stores/usePlayHistoryStore';
++
++type AndroidExtrasBridge = {
++    updateLyrics?: (json: string) => void;
++};
++
++const androidExtrasBridge = (): AndroidExtrasBridge | undefined => {
++    if (typeof window === 'undefined') return undefined;
++    return (window as unknown as { FoliaAndroid?: AndroidExtrasBridge }).FoliaAndroid;
++};
++
++/**
++ * The lyric lines a desktop-lyrics overlay should show at `timeSec`: the last non-empty line that
++ * has started, and the next non-empty line after it (or the first line before anything starts).
++ */
++export const pickLyricLines = (
++    lyrics: LyricData | null | undefined,
++    timeSec: number,
++): { current: string; next: string } => {
++    const lines = lyrics?.lines;
++    if (!lines || lines.length === 0) return { current: '', next: '' };
++    const textOf = (index: number): string => String(lines[index]?.fullText ?? '').replace(/\s+/g, ' ').trim();
++    const firstNonEmptyFrom = (from: number): number => {
++        for (let index = Math.max(0, from); index < lines.length; index += 1) {
++            if (textOf(index)) return index;
++        }
++        return -1;
++    };
++    // Lines are sorted by startTime; find the last one whose start is at or before the clock.
++    let lo = 0;
++    let hi = lines.length - 1;
++    let started = -1;
++    while (lo <= hi) {
++        const mid = (lo + hi) >> 1;
++        if (lines[mid].startTime <= timeSec) {
++            started = mid;
++            lo = mid + 1;
++        } else {
++            hi = mid - 1;
++        }
++    }
++    let currentIndex = -1;
++    for (let index = started; index >= 0; index -= 1) {
++        if (textOf(index)) {
++            currentIndex = index;
++            break;
++        }
++    }
++    const nextIndex = started < 0 ? firstNonEmptyFrom(0) : firstNonEmptyFrom(started + 1);
++    return {
++        current: currentIndex >= 0 ? textOf(currentIndex) : '',
++        next: nextIndex >= 0 && nextIndex !== currentIndex ? textOf(nextIndex) : '',
++    };
++};
++
++/** Records each song that starts playing (deduplicated per run, paused/resumed does not re-add). */
++export const useAndroidPlayHistoryRecorder = () => {
++    useEffect(() => {
++        if (!androidExtrasBridge()) return undefined;
++        let lastKey: string | null = null;
++        const check = () => {
++            try {
++                const state = usePlaybackStore.getState();
++                const song = selectDisplaySong(state);
++                if (!song) {
++                    lastKey = null;
++                    return;
++                }
++                if (selectDisplayPlayerState(state) !== PlayerState.PLAYING) return;
++                const key = getPlaybackSongKey(song);
++                if (key === lastKey) return;
++                lastKey = key;
++                usePlayHistoryStore.getState().record(song);
++            } catch { /* ignore */ }
++        };
++        const unsubscribe = usePlaybackStore.subscribe(check);
++        check();
++        return unsubscribe;
++    }, []);
++};
++
++/** Publishes the current/next lyric lines to the native desktop-lyrics overlay while on Android. */
++export const useAndroidLyricsBridge = () => {
++    useEffect(() => {
++        const bridge = androidExtrasBridge();
++        if (!bridge || typeof bridge.updateLyrics !== 'function') return undefined;
++        let lastPayload = '';
++        const publish = () => {
++            try {
++                const state = usePlaybackStore.getState();
++                const song = selectDisplaySong(state);
++                const { current, next } = pickLyricLines(selectDisplayLyrics(state), currentTime.get());
++                const payload = JSON.stringify({
++                    title: song ? String(song.name ?? '') : '',
++                    artist: song ? getSongArtistLabel(song) : '',
++                    current,
++                    next,
++                });
++                if (payload === lastPayload) return;
++                lastPayload = payload;
++                bridge.updateLyrics?.(payload);
++                try {
++                    (window as unknown as { __foliaLyricPublish?: string }).__foliaLyricPublish = payload;
++                } catch { /* ignore */ }
++            } catch { /* ignore */ }
++        };
++        const unsubscribeStore = usePlaybackStore.subscribe(publish);
++        const unsubscribeClock = currentTime.on('change', publish);
++        publish();
++        return () => {
++            unsubscribeStore();
++            unsubscribeClock();
++        };
++    }, []);
++};
+diff --git a/src/hooks/useAndroidLyricsOverlay.ts b/src/hooks/useAndroidLyricsOverlay.ts
+new file mode 100644
+index 00000000..098694d3
+--- /dev/null
++++ b/src/hooks/useAndroidLyricsOverlay.ts
+@@ -0,0 +1,58 @@
++// src/hooks/useAndroidLyricsOverlay.ts
++// Folia Android: the desktop-lyrics overlay switch, shared by the Settings page and the floating
++// button on the player page. The native side owns the real state (the permission screen, the
++// capsule action and the overlay itself toggle it) and announces every change with a `folia-pref`
++// event; the hook also announces changes it makes itself so every mounted copy stays in step.
++
++import { useCallback, useEffect, useState } from 'react';
++import { androidPref } from '../utils/platform';
++
++export type AndroidLyricsOverlayBridge = {
++    setLyricsOverlay?: (enable: boolean) => boolean;
++    setLyricsOverlayStyle?: (json: string) => void;
++    hasLyricsOverlayPermission?: () => boolean;
++    resetLyricsOverlayPosition?: () => void;
++    copyText?: (text: string) => void;
++};
++
++export const androidLyricsOverlayBridge = (): AndroidLyricsOverlayBridge | undefined => {
++    if (typeof window === 'undefined') return undefined;
++    return (window as unknown as { FoliaAndroid?: AndroidLyricsOverlayBridge }).FoliaAndroid;
++};
++
++export const announceLyricsOverlayPref = (enabled: boolean): void => {
++    try {
++        window.dispatchEvent(new CustomEvent('folia-pref', { detail: { key: 'lyrics_overlay', value: enabled ? '1' : '0' } }));
++    } catch { /* ignore */ }
++};
++
++/**
++ * Whether the desktop-lyrics overlay is on. `folia-pref` events (from the native side or from
++ * another copy of this hook) keep every reader in step, and asking to switch on without the
++ * overlay permission opens the system page (setLyricsOverlay returns false until granted).
++ */
++export const useLyricsOverlayEnabled = (): [boolean, (next: boolean) => void] => {
++    const [enabled, setEnabled] = useState<boolean>(() => androidPref('lyrics_overlay') === '1');
++    useEffect(() => {
++        const onPref = (event: Event) => {
++            const detail = (event as CustomEvent<{ key?: string; value?: string }>).detail;
++            if (detail && detail.key === 'lyrics_overlay') setEnabled(detail.value === '1');
++        };
++        window.addEventListener('folia-pref', onPref);
++        return () => window.removeEventListener('folia-pref', onPref);
++    }, []);
++    const toggle = useCallback((next: boolean) => {
++        try {
++            const bridge = androidLyricsOverlayBridge();
++            if (bridge && typeof bridge.setLyricsOverlay === 'function') {
++                bridge.setLyricsOverlay(next);
++                // Native announces the change itself; announce it here too so the state flips even
++                // when the page runs against a bridge that does not (and before the event arrives).
++                announceLyricsOverlayPref(next);
++                return;
++            }
++        } catch { /* fall through to the local announcement */ }
++        announceLyricsOverlayPref(next);
++    }, []);
++    return [enabled, toggle];
++};
+diff --git a/src/hooks/useAndroidPlayerGestures.ts b/src/hooks/useAndroidPlayerGestures.ts
+new file mode 100644
+index 00000000..07b11ce3
+--- /dev/null
++++ b/src/hooks/useAndroidPlayerGestures.ts
+@@ -0,0 +1,145 @@
++// src/hooks/useAndroidPlayerGestures.ts
++// Folia Android: touch gestures on the player (stage) page, active only while the app view is
++// 'player'. A double tap anywhere outside controls toggles play/pause; a horizontal swipe to the
++// left plays the next track and to the right the previous one. Touches that start on a button,
++// link, input, slider, dialog or the settings window are left alone, and vertical drags / long
++// presses are ignored (the page has its own scrolling and long-press behaviour).
++
++import { useEffect, useRef } from 'react';
++import { useAppViewStore } from '../stores/useAppViewStore';
++import { androidPref } from '../utils/platform';
++
++type AndroidPlayerGestureOptions = {
++    onTogglePlay: () => void;
++    onNext: () => void;
++    onPrev: () => void;
++};
++
++const IGNORE_TARGET = [
++    'button', 'a', 'input', 'textarea', 'select',
++    '[role="slider"]', '[role="switch"]', '[role="tab"]', '[role="button"]',
++    '[contenteditable="true"]', '.st-window', '[role="dialog"]', '[aria-modal="true"]',
++].join(', ');
++
++/** Shortest horizontal travel that counts as a swipe. */
++const SWIPE_MIN_PX = 64;
++/** A tap stays inside this square... */
++const TAP_MAX_PX = 14;
++/** ...and lasts no longer than this. */
++const TAP_MAX_MS = 320;
++/** Two taps closer than this in time and space are a double tap. */
++const DOUBLE_TAP_GAP_MS = 340;
++const DOUBLE_TAP_MAX_PX = 44;
++/** A pointer holding still (or moving) longer than this is not a tap. */
++const GESTURE_MAX_MS = 700;
++
++type GestureSample = { x: number; y: number; t: number };
++
++export const useAndroidPlayerGestures = ({ onTogglePlay, onNext, onPrev }: AndroidPlayerGestureOptions) => {
++    const handlersRef = useRef({ onTogglePlay, onNext, onPrev });
++    handlersRef.current = { onTogglePlay, onNext, onPrev };
++    const view = useAppViewStore(state => state.view);
++
++    useEffect(() => {
++        if (view !== 'player') return undefined;
++        let start: (GestureSample & { id: number }) | null = null;
++        let lastTap: GestureSample | null = null;
++        let lastTapTimer = 0;
++
++        // The actions seen so far; kept on window for the in-app diagnostics / tests to read.
++        const note = (action: 'toggle' | 'next' | 'prev') => {
++            try {
++                const w = window as unknown as { __foliaGestures?: string[] };
++                w.__foliaGestures = (w.__foliaGestures || []).concat(action).slice(-30);
++            } catch { /* ignore */ }
++        };
++        const fire = (action: 'toggle' | 'next' | 'prev') => {
++            note(action);
++            try {
++                if (action === 'toggle') handlersRef.current.onTogglePlay();
++                else if (action === 'next') handlersRef.current.onNext();
++                else handlersRef.current.onPrev();
++            } catch (error) {
++                console.warn('[Folia Gestures] handler failed', error);
++            }
++        };
++
++        const onStart = (event: TouchEvent) => {
++            start = null;
++            // Settings -> Playback -> Phone (Android): "Player gestures" (pref "player_gestures", on by default).
++            if (androidPref('player_gestures') === '0') return;
++            if (event.touches.length !== 1) return;
++            const target = event.target as Element | null;
++            if (target && typeof target.closest === 'function') {
++                try {
++                    if (target.closest(IGNORE_TARGET)) return;
++                } catch { /* ignore */ }
++            }
++            const touch = event.touches[0];
++            start = { x: touch.clientX, y: touch.clientY, t: Date.now(), id: touch.identifier };
++        };
++
++        const onEnd = (event: TouchEvent) => {
++            const from = start;
++            start = null;
++            if (!from) return;
++            let touch: Touch | undefined;
++            try {
++                touch = Array.from(event.changedTouches).find(t => t.identifier === from.id) ?? event.changedTouches[0];
++            } catch { touch = undefined; }
++            if (!touch) return;
++            const now = Date.now();
++            const dx = touch.clientX - from.x;
++            const dy = touch.clientY - from.y;
++            const dt = now - from.t;
++            if (dt > GESTURE_MAX_MS) {
++                lastTap = null;
++                return;
++            }
++            // Horizontal swipe: mostly sideways and long enough; vertical drags stay with the page.
++            if (Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy) * 1.4) {
++                lastTap = null;
++                fire(dx < 0 ? 'next' : 'prev');
++                return;
++            }
++            // Tap: in place and short. The second one close in time and place is a double tap.
++            if (Math.abs(dx) <= TAP_MAX_PX && Math.abs(dy) <= TAP_MAX_PX && dt <= TAP_MAX_MS) {
++                if (lastTap
++                    && now - lastTap.t <= DOUBLE_TAP_GAP_MS
++                    && Math.abs(touch.clientX - lastTap.x) <= DOUBLE_TAP_MAX_PX
++                    && Math.abs(touch.clientY - lastTap.y) <= DOUBLE_TAP_MAX_PX) {
++                    lastTap = null;
++                    if (lastTapTimer) {
++                        window.clearTimeout(lastTapTimer);
++                        lastTapTimer = 0;
++                    }
++                    fire('toggle');
++                    return;
++                }
++                const tapped: GestureSample = { t: now, x: touch.clientX, y: touch.clientY };
++                lastTap = tapped;
++                if (lastTapTimer) window.clearTimeout(lastTapTimer);
++                lastTapTimer = window.setTimeout(() => {
++                    if (lastTap === tapped) lastTap = null;
++                    lastTapTimer = 0;
++                }, DOUBLE_TAP_GAP_MS + 30);
++                return;
++            }
++            lastTap = null;
++        };
++
++        const onCancel = () => {
++            start = null;
++        };
++
++        document.addEventListener('touchstart', onStart, { passive: true, capture: true });
++        document.addEventListener('touchend', onEnd, { passive: true, capture: true });
++        document.addEventListener('touchcancel', onCancel, { passive: true, capture: true });
++        return () => {
++            document.removeEventListener('touchstart', onStart, true);
++            document.removeEventListener('touchend', onEnd, true);
++            document.removeEventListener('touchcancel', onCancel, true);
++            if (lastTapTimer) window.clearTimeout(lastTapTimer);
++        };
++    }, [view]);
++};
 diff --git a/src/hooks/useMediaSessionBridge.ts b/src/hooks/useMediaSessionBridge.ts
 index c021e7a4..828d70e5 100644
 --- a/src/hooks/useMediaSessionBridge.ts
@@ -2180,7 +3177,7 @@ index 32013248..85bb52b5 100644
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
 diff --git a/src/i18n/locales/en.ts b/src/i18n/locales/en.ts
-index 3e99f4c0..b4328f8f 100644
+index 3e99f4c0..f9a921d7 100644
 --- a/src/i18n/locales/en.ts
 +++ b/src/i18n/locales/en.ts
 @@ -776,6 +776,7 @@ export default {
@@ -2205,7 +3202,7 @@ index 3e99f4c0..b4328f8f 100644
 +    "mobileGuideVideoTitle": "Video layer",
 +    "mobileGuideVideoDesc": "Settings → Player → Video layer lets you add several videos at once, restored after a restart; with \"Shuffle videos\" on, a different video plays after each song finishes.",
 +    "mobileGuidePhoneTitle": "Phone features",
-+    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery.",
++    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery; desktop lyrics can be toggled in the player's \"Lyrics\" tab at any time.",
 +    "mobileGuideDiagTitle": "Trouble?",
 +    "mobileGuideDiagDesc": "Tap \"Diagnostics\" in the Settings title bar for a report (Node state, backend logs, live probes, media session); copy it with a description of the problem into GitHub Issues, or send it to the maintainer.",
 +    "mobileLinks": "Project & feedback",
@@ -2249,7 +3246,7 @@ index 3e99f4c0..b4328f8f 100644
      "videoLayerPickFailed": "Could not open the video",
      "videoLayerUrl": "Video URL",
      "videoLayerUrlDesc": "Used when no local video is chosen.",
-@@ -4759,6 +4804,40 @@ export default {
+@@ -4759,6 +4804,105 @@ export default {
      "neteaseScrobbleSignInHint": "Sign in to NetEase Cloud Music to use this.",
      "queueDefaultBehavior": "Default position when adding to queue",
      "settingsHeadingPlaybackBehavior": "Playback behavior",
@@ -2287,11 +3284,76 @@ index 3e99f4c0..b4328f8f 100644
 +    "androidBackupImported": "Restored {{count}} settings; reloading…",
 +    "androidBackupImportFailed": "Could not read the backup file; please try again",
 +    "androidBackupInvalid": "This is not a valid Folia-mobile settings backup",
++    "settingsHeadingAndroidLyrics": "Desktop lyrics",
++    "androidLyricsOverlay": "Desktop lyrics",
++    "androidLyricsOverlayDesc": "Shows the current and next lyric lines above other apps; toggle it in the player's \"Lyrics\" tab or from the notification / capsule. The first time needs the \"Display over other apps\" permission.",
++    "androidLyricsPanelHint": "Shows the current and next lyric lines above other apps; style, colour and size are set in Settings -> Playback -> Desktop lyrics.",
++    "androidLyricsOverlayPermissionHint": "Allow \"Display over other apps\" on the system screen; desktop lyrics turn on when you come back",
++    "androidLyricsFont": "Lyrics style",
++    "androidLyricsFontSans": "Default",
++    "androidLyricsFontLight": "Light",
++    "androidLyricsFontHeavy": "Bold",
++    "androidLyricsFontSerif": "Serif",
++    "androidLyricsFontMono": "Mono",
++    "androidLyricsColor": "Color",
++    "androidLyricsColor_white": "White",
++    "androidLyricsColor_yellow": "Yellow",
++    "androidLyricsColor_pink": "Pink",
++    "androidLyricsColor_cyan": "Cyan",
++    "androidLyricsColor_green": "Green",
++    "androidLyricsSize": "Text size",
++    "androidLyricsSize_s": "Small",
++    "androidLyricsSize_m": "Medium",
++    "androidLyricsSize_l": "Large",
++    "androidLyricsSize_xl": "Extra large",
++    "settingsHeadingAndroidAccounts": "Music accounts",
++    "androidMusicAccounts": "Sign in to music accounts",
++    "androidMusicAccountsDesc": "Sign in to sync playlists, favorites and liked songs; the button opens the sign-in window for that platform (QR or form). When signed in it switches accounts or signs out.",
++    "androidAccountSignedInAs": "Signed in as {{name}}",
++    "androidAccountSignedOut": "Not signed in",
++    "androidAccountExpired": "Sign-in expired; sign in again",
++    "androidAccountChecking": "Checking sign-in...",
++    "androidAccountLogin": "Sign in",
++    "androidAccountRelogin": "Sign in again",
++    "androidAccountSwitch": "Account",
++    "androidLoginPromptTitle": "Sign in to your music account",
++    "androidLoginPromptDesc": "Sign in to NetEase Cloud Music, QQ Music or KuGou Music to sync your playlists, favorites and liked songs on the home page. You can skip for now and sign in later in Settings -> General -> Music accounts.",
++    "androidLoginPromptGo": "Sign in",
++    "androidLoginPromptSkip": "Not now",
++    "androidLyricsFab": "Lyrics",
++    "androidLyricsToggleOn": "Turn desktop lyrics off",
++    "androidLyricsToggleOff": "Turn desktop lyrics on",
++    "androidLyricsFontDesc": "Same names as the player's lyric styles (Tune, Sonnet, Diorama, Claddagh...); each gives the desktop lyrics its own typeface, spacing and glow.",
++    "androidLyricsNext": "Show next line",
++    "androidLyricsNextDesc": "Show the next lyric line in smaller type below the current one.",
++    "androidLyricsReset": "Reset position",
++    "androidLyricsResetDesc": "Move the desktop lyrics back to the default spot near the top of the screen (after dragging them away).",
++    "androidLyricsResetBtn": "Reset position",
++    "androidLyricsResetDone": "Desktop lyrics position reset",
++    "androidLyricsCopy": "Copy current lyric",
++    "androidLyricsCopyDesc": "Copy the line on screen now; without lyrics it copies \"song - artist\".",
++    "androidLyricsCopyBtn": "Copy current lyric",
++    "androidLyricsCopied": "Copied: {{text}}",
++    "androidLyricsCopyEmpty": "Nothing to copy right now",
++    "androidCapsuleLyrics": "Lyrics on notification / capsule",
++    "androidCapsuleLyricsDesc": "While playing, show the current lyric as the subtitle of the media notification and capsule (some capsules only show the title).",
++    "androidKeepScreenOn": "Keep the screen on while playing",
++    "androidKeepScreenOnDesc": "Prevent the screen from sleeping while music plays; normal behaviour returns when paused or closed.",
++    "androidPlayerGestures": "Player gestures",
++    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one.",
++    "androidPlayHistory": "Play history",
++    "androidPlayHistoryDesc": "Automatically records recently played songs (up to 100); open it to play one again.",
++    "androidPlayHistoryOpen": "View ({{count}})",
++    "androidPlayHistoryTitle": "Play history",
++    "androidPlayHistorySubtitle": "Recently played songs ({{count}})",
++    "androidPlayHistoryEmpty": "No play history yet",
++    "androidPlayHistoryClear": "Clear history",
++    "androidPlayHistoryRemove": "Remove from history",
      "queueAppendLabel": "Append to end",
      "queueNextLabel": "Append to next",
      "newVersionFound": "New version found v{{version}}",
 diff --git a/src/i18n/locales/in.ts b/src/i18n/locales/in.ts
-index 2b8c418e..c11bb8e2 100644
+index 2b8c418e..2bf7605c 100644
 --- a/src/i18n/locales/in.ts
 +++ b/src/i18n/locales/in.ts
 @@ -776,6 +776,7 @@ export default {
@@ -2316,7 +3378,7 @@ index 2b8c418e..c11bb8e2 100644
 +    "mobileGuideVideoTitle": "Video layer",
 +    "mobileGuideVideoDesc": "Settings → Player → Video layer lets you add several videos at once, restored after a restart; with \"Shuffle videos\" on, a different video plays after each song finishes.",
 +    "mobileGuidePhoneTitle": "Phone features",
-+    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery.",
++    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery; desktop lyrics can be toggled in the player's \"Lyrics\" tab at any time.",
 +    "mobileGuideDiagTitle": "Trouble?",
 +    "mobileGuideDiagDesc": "Tap \"Diagnostics\" in the Settings title bar for a report (Node state, backend logs, live probes, media session); copy it with a description of the problem into GitHub Issues, or send it to the maintainer.",
 +    "mobileLinks": "Project & feedback",
@@ -2360,7 +3422,7 @@ index 2b8c418e..c11bb8e2 100644
      "videoLayerPickFailed": "Tidak dapat membuka video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dipakai saat tidak ada video lokal yang dipilih.",
-@@ -4759,6 +4804,40 @@ export default {
+@@ -4759,6 +4804,105 @@ export default {
      "neteaseScrobbleSignInHint": "Masuk ke NetEase Cloud Music untuk memakai ini.",
      "queueDefaultBehavior": "Posisi default saat menambahkan ke antrean",
      "settingsHeadingPlaybackBehavior": "Perilaku pemutaran",
@@ -2398,11 +3460,76 @@ index 2b8c418e..c11bb8e2 100644
 +    "androidBackupImported": "Restored {{count}} settings; reloading…",
 +    "androidBackupImportFailed": "Could not read the backup file; please try again",
 +    "androidBackupInvalid": "This is not a valid Folia-mobile settings backup",
++    "settingsHeadingAndroidLyrics": "Desktop lyrics",
++    "androidLyricsOverlay": "Desktop lyrics",
++    "androidLyricsOverlayDesc": "Shows the current and next lyric lines above other apps; toggle it in the player's \"Lyrics\" tab or from the notification / capsule. The first time needs the \"Display over other apps\" permission.",
++    "androidLyricsPanelHint": "Shows the current and next lyric lines above other apps; style, colour and size are set in Settings -> Playback -> Desktop lyrics.",
++    "androidLyricsOverlayPermissionHint": "Allow \"Display over other apps\" on the system screen; desktop lyrics turn on when you come back",
++    "androidLyricsFont": "Lyrics style",
++    "androidLyricsFontSans": "Default",
++    "androidLyricsFontLight": "Light",
++    "androidLyricsFontHeavy": "Bold",
++    "androidLyricsFontSerif": "Serif",
++    "androidLyricsFontMono": "Mono",
++    "androidLyricsColor": "Color",
++    "androidLyricsColor_white": "White",
++    "androidLyricsColor_yellow": "Yellow",
++    "androidLyricsColor_pink": "Pink",
++    "androidLyricsColor_cyan": "Cyan",
++    "androidLyricsColor_green": "Green",
++    "androidLyricsSize": "Text size",
++    "androidLyricsSize_s": "Small",
++    "androidLyricsSize_m": "Medium",
++    "androidLyricsSize_l": "Large",
++    "androidLyricsSize_xl": "Extra large",
++    "settingsHeadingAndroidAccounts": "Music accounts",
++    "androidMusicAccounts": "Sign in to music accounts",
++    "androidMusicAccountsDesc": "Sign in to sync playlists, favorites and liked songs; the button opens the sign-in window for that platform (QR or form). When signed in it switches accounts or signs out.",
++    "androidAccountSignedInAs": "Signed in as {{name}}",
++    "androidAccountSignedOut": "Not signed in",
++    "androidAccountExpired": "Sign-in expired; sign in again",
++    "androidAccountChecking": "Checking sign-in...",
++    "androidAccountLogin": "Sign in",
++    "androidAccountRelogin": "Sign in again",
++    "androidAccountSwitch": "Account",
++    "androidLoginPromptTitle": "Sign in to your music account",
++    "androidLoginPromptDesc": "Sign in to NetEase Cloud Music, QQ Music or KuGou Music to sync your playlists, favorites and liked songs on the home page. You can skip for now and sign in later in Settings -> General -> Music accounts.",
++    "androidLoginPromptGo": "Sign in",
++    "androidLoginPromptSkip": "Not now",
++    "androidLyricsFab": "Lyrics",
++    "androidLyricsToggleOn": "Turn desktop lyrics off",
++    "androidLyricsToggleOff": "Turn desktop lyrics on",
++    "androidLyricsFontDesc": "Same names as the player's lyric styles (Tune, Sonnet, Diorama, Claddagh...); each gives the desktop lyrics its own typeface, spacing and glow.",
++    "androidLyricsNext": "Show next line",
++    "androidLyricsNextDesc": "Show the next lyric line in smaller type below the current one.",
++    "androidLyricsReset": "Reset position",
++    "androidLyricsResetDesc": "Move the desktop lyrics back to the default spot near the top of the screen (after dragging them away).",
++    "androidLyricsResetBtn": "Reset position",
++    "androidLyricsResetDone": "Desktop lyrics position reset",
++    "androidLyricsCopy": "Copy current lyric",
++    "androidLyricsCopyDesc": "Copy the line on screen now; without lyrics it copies \"song - artist\".",
++    "androidLyricsCopyBtn": "Copy current lyric",
++    "androidLyricsCopied": "Copied: {{text}}",
++    "androidLyricsCopyEmpty": "Nothing to copy right now",
++    "androidCapsuleLyrics": "Lyrics on notification / capsule",
++    "androidCapsuleLyricsDesc": "While playing, show the current lyric as the subtitle of the media notification and capsule (some capsules only show the title).",
++    "androidKeepScreenOn": "Keep the screen on while playing",
++    "androidKeepScreenOnDesc": "Prevent the screen from sleeping while music plays; normal behaviour returns when paused or closed.",
++    "androidPlayerGestures": "Player gestures",
++    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one.",
++    "androidPlayHistory": "Play history",
++    "androidPlayHistoryDesc": "Automatically records recently played songs (up to 100); open it to play one again.",
++    "androidPlayHistoryOpen": "View ({{count}})",
++    "androidPlayHistoryTitle": "Play history",
++    "androidPlayHistorySubtitle": "Recently played songs ({{count}})",
++    "androidPlayHistoryEmpty": "No play history yet",
++    "androidPlayHistoryClear": "Clear history",
++    "androidPlayHistoryRemove": "Remove from history",
      "queueAppendLabel": "Tambahkan ke akhir",
      "queueNextLabel": "Tambahkan ke berikutnya",
      "newVersionFound": "Versi baru ditemukan v{{version}}",
 diff --git a/src/i18n/locales/vi.ts b/src/i18n/locales/vi.ts
-index 820e7a17..3a036d08 100644
+index 820e7a17..de48a593 100644
 --- a/src/i18n/locales/vi.ts
 +++ b/src/i18n/locales/vi.ts
 @@ -776,6 +776,7 @@ export default {
@@ -2427,7 +3554,7 @@ index 820e7a17..3a036d08 100644
 +    "mobileGuideVideoTitle": "Video layer",
 +    "mobileGuideVideoDesc": "Settings → Player → Video layer lets you add several videos at once, restored after a restart; with \"Shuffle videos\" on, a different video plays after each song finishes.",
 +    "mobileGuidePhoneTitle": "Phone features",
-+    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery.",
++    "mobileGuidePhoneDesc": "Settings → Playback → \"Phone (Android)\": sleep timer, playback speed, pause when headphones are unplugged, shake to skip, show time and battery; desktop lyrics can be toggled in the player's \"Lyrics\" tab at any time.",
 +    "mobileGuideDiagTitle": "Trouble?",
 +    "mobileGuideDiagDesc": "Tap \"Diagnostics\" in the Settings title bar for a report (Node state, backend logs, live probes, media session); copy it with a description of the problem into GitHub Issues, or send it to the maintainer.",
 +    "mobileLinks": "Project & feedback",
@@ -2471,7 +3598,7 @@ index 820e7a17..3a036d08 100644
      "videoLayerPickFailed": "Không thể mở video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dùng khi chưa chọn video nội bộ.",
-@@ -4759,6 +4804,40 @@ export default {
+@@ -4759,6 +4804,105 @@ export default {
      "neteaseScrobbleSignInHint": "Đăng nhập NetEase Cloud Music để sử dụng.",
      "queueDefaultBehavior": "Vị trí mặc định khi thêm vào hàng đợi",
      "settingsHeadingPlaybackBehavior": "Hành vi phát lại",
@@ -2509,11 +3636,76 @@ index 820e7a17..3a036d08 100644
 +    "androidBackupImported": "Restored {{count}} settings; reloading…",
 +    "androidBackupImportFailed": "Could not read the backup file; please try again",
 +    "androidBackupInvalid": "This is not a valid Folia-mobile settings backup",
++    "settingsHeadingAndroidLyrics": "Desktop lyrics",
++    "androidLyricsOverlay": "Desktop lyrics",
++    "androidLyricsOverlayDesc": "Shows the current and next lyric lines above other apps; toggle it in the player's \"Lyrics\" tab or from the notification / capsule. The first time needs the \"Display over other apps\" permission.",
++    "androidLyricsPanelHint": "Shows the current and next lyric lines above other apps; style, colour and size are set in Settings -> Playback -> Desktop lyrics.",
++    "androidLyricsOverlayPermissionHint": "Allow \"Display over other apps\" on the system screen; desktop lyrics turn on when you come back",
++    "androidLyricsFont": "Lyrics style",
++    "androidLyricsFontSans": "Default",
++    "androidLyricsFontLight": "Light",
++    "androidLyricsFontHeavy": "Bold",
++    "androidLyricsFontSerif": "Serif",
++    "androidLyricsFontMono": "Mono",
++    "androidLyricsColor": "Color",
++    "androidLyricsColor_white": "White",
++    "androidLyricsColor_yellow": "Yellow",
++    "androidLyricsColor_pink": "Pink",
++    "androidLyricsColor_cyan": "Cyan",
++    "androidLyricsColor_green": "Green",
++    "androidLyricsSize": "Text size",
++    "androidLyricsSize_s": "Small",
++    "androidLyricsSize_m": "Medium",
++    "androidLyricsSize_l": "Large",
++    "androidLyricsSize_xl": "Extra large",
++    "settingsHeadingAndroidAccounts": "Music accounts",
++    "androidMusicAccounts": "Sign in to music accounts",
++    "androidMusicAccountsDesc": "Sign in to sync playlists, favorites and liked songs; the button opens the sign-in window for that platform (QR or form). When signed in it switches accounts or signs out.",
++    "androidAccountSignedInAs": "Signed in as {{name}}",
++    "androidAccountSignedOut": "Not signed in",
++    "androidAccountExpired": "Sign-in expired; sign in again",
++    "androidAccountChecking": "Checking sign-in...",
++    "androidAccountLogin": "Sign in",
++    "androidAccountRelogin": "Sign in again",
++    "androidAccountSwitch": "Account",
++    "androidLoginPromptTitle": "Sign in to your music account",
++    "androidLoginPromptDesc": "Sign in to NetEase Cloud Music, QQ Music or KuGou Music to sync your playlists, favorites and liked songs on the home page. You can skip for now and sign in later in Settings -> General -> Music accounts.",
++    "androidLoginPromptGo": "Sign in",
++    "androidLoginPromptSkip": "Not now",
++    "androidLyricsFab": "Lyrics",
++    "androidLyricsToggleOn": "Turn desktop lyrics off",
++    "androidLyricsToggleOff": "Turn desktop lyrics on",
++    "androidLyricsFontDesc": "Same names as the player's lyric styles (Tune, Sonnet, Diorama, Claddagh...); each gives the desktop lyrics its own typeface, spacing and glow.",
++    "androidLyricsNext": "Show next line",
++    "androidLyricsNextDesc": "Show the next lyric line in smaller type below the current one.",
++    "androidLyricsReset": "Reset position",
++    "androidLyricsResetDesc": "Move the desktop lyrics back to the default spot near the top of the screen (after dragging them away).",
++    "androidLyricsResetBtn": "Reset position",
++    "androidLyricsResetDone": "Desktop lyrics position reset",
++    "androidLyricsCopy": "Copy current lyric",
++    "androidLyricsCopyDesc": "Copy the line on screen now; without lyrics it copies \"song - artist\".",
++    "androidLyricsCopyBtn": "Copy current lyric",
++    "androidLyricsCopied": "Copied: {{text}}",
++    "androidLyricsCopyEmpty": "Nothing to copy right now",
++    "androidCapsuleLyrics": "Lyrics on notification / capsule",
++    "androidCapsuleLyricsDesc": "While playing, show the current lyric as the subtitle of the media notification and capsule (some capsules only show the title).",
++    "androidKeepScreenOn": "Keep the screen on while playing",
++    "androidKeepScreenOnDesc": "Prevent the screen from sleeping while music plays; normal behaviour returns when paused or closed.",
++    "androidPlayerGestures": "Player gestures",
++    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one.",
++    "androidPlayHistory": "Play history",
++    "androidPlayHistoryDesc": "Automatically records recently played songs (up to 100); open it to play one again.",
++    "androidPlayHistoryOpen": "View ({{count}})",
++    "androidPlayHistoryTitle": "Play history",
++    "androidPlayHistorySubtitle": "Recently played songs ({{count}})",
++    "androidPlayHistoryEmpty": "No play history yet",
++    "androidPlayHistoryClear": "Clear history",
++    "androidPlayHistoryRemove": "Remove from history",
      "queueAppendLabel": "Thêm vào cuối",
      "queueNextLabel": "Phát kế tiếp",
      "newVersionFound": "Phát hiện phiên bản mới v{{version}}",
 diff --git a/src/i18n/locales/zh-CN.ts b/src/i18n/locales/zh-CN.ts
-index ed719072..8420da85 100644
+index ed719072..daade1ba 100644
 --- a/src/i18n/locales/zh-CN.ts
 +++ b/src/i18n/locales/zh-CN.ts
 @@ -776,6 +776,7 @@ export default {
@@ -2538,7 +3730,7 @@ index ed719072..8420da85 100644
 +    "mobileGuideVideoTitle": "播放页视频层",
 +    "mobileGuideVideoDesc": "在 设置 → 播放页 → 视频层 可一次添加多个视频，重启后自动恢复；开启「随机切换」后，每播完一首歌会换一个视频。",
 +    "mobileGuidePhoneTitle": "手机专属功能",
-+    "mobileGuidePhoneDesc": "在 设置 → 播放控制 →「手机（Android）」：睡眠定时器、播放速度、拔出耳机自动暂停、摇一摇切歌、显示时间与电量。",
++    "mobileGuidePhoneDesc": "在 设置 → 播放控制 →「手机（Android）」：睡眠定时器、播放速度、拔出耳机自动暂停、摇一摇切歌、显示时间与电量；桌面歌词可在播放器的「歌词」页签随时开关。",
 +    "mobileGuideDiagTitle": "遇到问题",
 +    "mobileGuideDiagDesc": "点设置标题栏的「诊断」生成报告（Node 状态、后端日志、接口探测、媒体会话），复制后连同问题描述发到 GitHub Issues，或直接发给提供者。",
 +    "mobileLinks": "项目与反馈",
@@ -2582,7 +3774,7 @@ index ed719072..8420da85 100644
      "videoLayerPickFailed": "无法打开该视频",
      "videoLayerUrl": "视频 URL",
      "videoLayerUrlDesc": "未选择本地视频时使用。",
-@@ -4760,6 +4805,40 @@ export default {
+@@ -4760,6 +4805,105 @@ export default {
      "neteaseScrobbleSignInHint": "需要先登录网易云音乐账号。",
      "queueDefaultBehavior": "加入队列的默认位置",
      "settingsHeadingPlaybackBehavior": "播放行为",
@@ -2620,14 +3812,79 @@ index ed719072..8420da85 100644
 +    "androidBackupImported": "已恢复 {{count}} 项设置，正在刷新…",
 +    "androidBackupImportFailed": "读取备份失败，请重试",
 +    "androidBackupInvalid": "这不是有效的 Folia-mobile 设置备份文件",
++    "settingsHeadingAndroidLyrics": "桌面歌词",
++    "androidLyricsOverlay": "桌面歌词",
++    "androidLyricsOverlayDesc": "在其它应用上方显示当前与下一句歌词；可在播放器的「歌词」页签或通知栏 / 灵动胶囊切换，首次开启需允许「显示在其他应用上层」。",
++    "androidLyricsPanelHint": "开启后在其他应用上方显示当前与下一句歌词；样式、颜色与字号在「设置 → 播放控制 → 桌面歌词」中调整。",
++    "androidLyricsOverlayPermissionHint": "请在系统页面允许「显示在其他应用上层」，返回后会自动开启桌面歌词",
++    "androidLyricsFont": "歌词样式",
++    "androidLyricsFontSans": "默认",
++    "androidLyricsFontLight": "细体",
++    "androidLyricsFontHeavy": "粗体",
++    "androidLyricsFontSerif": "宋体",
++    "androidLyricsFontMono": "等宽",
++    "androidLyricsColor": "颜色",
++    "androidLyricsColor_white": "白",
++    "androidLyricsColor_yellow": "黄",
++    "androidLyricsColor_pink": "粉",
++    "androidLyricsColor_cyan": "青",
++    "androidLyricsColor_green": "绿",
++    "androidLyricsSize": "字号",
++    "androidLyricsSize_s": "小",
++    "androidLyricsSize_m": "中",
++    "androidLyricsSize_l": "大",
++    "androidLyricsSize_xl": "特大",
++    "settingsHeadingAndroidAccounts": "音乐账号",
++    "androidMusicAccounts": "登录音乐账号",
++    "androidMusicAccountsDesc": "登录各平台账号后可同步歌单、收藏与红心；点右侧按钮打开登录（扫码或账号登录），已登录时可切换账号或退出。",
++    "androidAccountSignedInAs": "已登录：{{name}}",
++    "androidAccountSignedOut": "未登录",
++    "androidAccountExpired": "登录已失效，请重新登录",
++    "androidAccountChecking": "正在检查登录状态…",
++    "androidAccountLogin": "登录",
++    "androidAccountRelogin": "重新登录",
++    "androidAccountSwitch": "账号",
++    "androidLoginPromptTitle": "登录音乐账号",
++    "androidLoginPromptDesc": "登录网易云音乐、QQ 音乐或酷狗音乐账号后，可以在主页同步你的歌单、收藏与红心。也可以先跳过，之后在「设置 → 通用 → 音乐账号」里登录。",
++    "androidLoginPromptGo": "去登录",
++    "androidLoginPromptSkip": "暂不登录",
++    "androidLyricsFab": "桌面歌词",
++    "androidLyricsToggleOn": "关闭桌面歌词",
++    "androidLyricsToggleOff": "打开桌面歌词",
++    "androidLyricsFontDesc": "与播放器内的歌词样式同名（调谐、商籁、镜台、回环…），每种样式在桌面歌词上有对应的字体、字距与光效。",
++    "androidLyricsNext": "显示下一句",
++    "androidLyricsNextDesc": "在当前歌词下方用较小字号显示下一句歌词。",
++    "androidLyricsReset": "重置位置",
++    "androidLyricsResetDesc": "把桌面歌词移回屏幕上方默认位置（拖动过位置后用）。",
++    "androidLyricsResetBtn": "重置位置",
++    "androidLyricsResetDone": "已重置桌面歌词位置",
++    "androidLyricsCopy": "复制当前歌词",
++    "androidLyricsCopyDesc": "复制当前显示的一句歌词；没有歌词时复制「歌名 - 歌手」。",
++    "androidLyricsCopyBtn": "复制当前歌词",
++    "androidLyricsCopied": "已复制：{{text}}",
++    "androidLyricsCopyEmpty": "当前没有可复制的歌词或歌曲",
++    "androidCapsuleLyrics": "通知栏 / 灵动胶囊显示歌词",
++    "androidCapsuleLyricsDesc": "播放时把当前歌词显示在媒体通知与灵动胶囊的副标题上（部分机型胶囊只显示歌名）。",
++    "androidKeepScreenOn": "播放时保持屏幕常亮",
++    "androidKeepScreenOnDesc": "播放音乐时不自动熄屏；暂停或退出播放后恢复正常。",
++    "androidPlayerGestures": "播放页手势",
++    "androidPlayerGesturesDesc": "播放页上双击暂停或继续播放，左滑下一首、右滑上一首。",
++    "androidPlayHistory": "播放历史",
++    "androidPlayHistoryDesc": "自动记录最近播放过的歌曲（最多 100 首），可点开重新播放。",
++    "androidPlayHistoryOpen": "查看（{{count}}）",
++    "androidPlayHistoryTitle": "播放历史",
++    "androidPlayHistorySubtitle": "最近播放的 {{count}} 首歌曲",
++    "androidPlayHistoryEmpty": "还没有播放记录",
++    "androidPlayHistoryClear": "清空历史",
++    "androidPlayHistoryRemove": "从历史中移除",
      "queueAppendLabel": "追加到末尾",
      "queueNextLabel": "追加到下一首",
      "newVersionFound": "发现新版本 v{{version}}",
 diff --git a/src/index.css b/src/index.css
-index 45c14daa..bb543905 100644
+index 45c14daa..53ee9e3c 100644
 --- a/src/index.css
 +++ b/src/index.css
-@@ -462,3 +462,423 @@ html[data-click-through='active'] body .click-through-interactive * {
+@@ -462,3 +462,508 @@ html[data-click-through='active'] body .click-through-interactive * {
      animation: none;
      opacity: 0.9;
  }
@@ -3050,6 +4307,91 @@ index 45c14daa..bb543905 100644
 +}
 +.folia-video-layer.is-leaving > video {
 +    animation: folia-video-layer-out 650ms ease both;
++}
++
++/* ============================================================================
++   Folia Android 0.8.4-android.28: first-run sign-in prompt.
++   ============================================================================ */
++.folia-login-prompt {
++    position: fixed;
++    inset: 0;
++    z-index: 150;
++    display: flex;
++    align-items: center;
++    justify-content: center;
++    padding: 14px;
++    background: rgba(0, 0, 0, 0.62);
++}
++.folia-login-prompt-card {
++    width: min(470px, 100%);
++    max-height: 94vh;
++    overflow-y: auto;
++    padding: 20px 20px 14px;
++    border-radius: 20px;
++    background: #1b1b20;
++    color: #f5f5f7;
++    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
++}
++.folia-login-prompt-title {
++    margin: 0;
++    font-size: 18px;
++    line-height: 24px;
++    font-weight: 650;
++}
++.folia-login-prompt-desc {
++    margin: 8px 0 0;
++    font-size: 13px;
++    line-height: 20px;
++    color: rgba(255, 255, 255, 0.72);
++}
++.folia-login-prompt-actions {
++    display: flex;
++    justify-content: flex-end;
++    gap: 8px;
++    margin-top: 16px;
++}
++.folia-login-prompt-go,
++.folia-login-prompt-skip {
++    height: 40px;
++    padding: 0 16px;
++    border-radius: 12px;
++    font: 600 14px/1 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
++}
++.folia-login-prompt-go {
++    background: #f5f5f7;
++    color: #111114;
++}
++.folia-login-prompt-skip {
++    background: rgba(255, 255, 255, 0.08);
++    color: rgba(255, 255, 255, 0.86);
++}
++.folia-login-prompt-go:active,
++.folia-login-prompt-skip:active {
++    transform: scale(0.97);
++    opacity: 0.88;
++}
++@media (max-height: 420px) {
++    .folia-login-prompt-card {
++        padding: 14px 16px 10px;
++        border-radius: 16px;
++    }
++    .folia-login-prompt-title {
++        font-size: 16px;
++        line-height: 22px;
++    }
++    .folia-login-prompt-desc {
++        margin-top: 4px;
++        font-size: 12.5px;
++        line-height: 18px;
++    }
++    .folia-login-prompt-actions {
++        margin-top: 10px;
++    }
++    .folia-login-prompt-go,
++    .folia-login-prompt-skip {
++        height: 36px;
++        font-size: 13px;
++    }
 +}
 diff --git a/src/library/core/home/foliaHomeModel.ts b/src/library/core/home/foliaHomeModel.ts
 index 00aa38d7..d7a33d07 100644
@@ -3494,6 +4836,105 @@ index 00000000..aedcac90
 +export const deleteVideoLayerVideo = async (id: string): Promise<void> => {
 +    await appDatabase.video_layer_videos.delete(id);
 +};
+diff --git a/src/stores/usePlayHistoryStore.ts b/src/stores/usePlayHistoryStore.ts
+new file mode 100644
+index 00000000..5dbfcde7
+--- /dev/null
++++ b/src/stores/usePlayHistoryStore.ts
+@@ -0,0 +1,93 @@
++// src/stores/usePlayHistoryStore.ts
++// Folia Android: the phone's play history (recently played songs, newest first). Kept in
++// localStorage as the songs themselves (up to 100), so tapping an entry can play it again without
++// asking an online source to look it up. The Settings page shows the list and asks for a replay
++// through `requestReplay`; App.tsx starts the song and clears the request.
++
++import { create } from 'zustand';
++import type { SongResult } from '../types';
++import { getPlaybackSongKey } from '../utils/appPlaybackGuards';
++
++export const PLAY_HISTORY_STORAGE_KEY = 'play_history_v1';
++export const PLAY_HISTORY_MAX = 100;
++
++export type PlayHistoryEntry = {
++    /** Stable identity (`getPlaybackSongKey`), used to move a re-listened song to the top. */
++    key: string;
++    song: SongResult;
++    playedAt: number;
++};
++
++const readStoredHistory = (): PlayHistoryEntry[] => {
++    if (typeof window === 'undefined') return [];
++    try {
++        const raw = localStorage.getItem(PLAY_HISTORY_STORAGE_KEY);
++        const parsed = raw ? JSON.parse(raw) : null;
++        if (!Array.isArray(parsed)) return [];
++        const result: PlayHistoryEntry[] = [];
++        for (const item of parsed) {
++            if (!item || typeof item !== 'object') continue;
++            const song = (item as { song?: SongResult }).song;
++            if (!song || typeof song !== 'object') continue;
++            let key = typeof (item as { key?: unknown }).key === 'string' ? (item as { key: string }).key : '';
++            if (!key) {
++                try { key = getPlaybackSongKey(song); } catch { continue; }
++            }
++            const playedAt = Number((item as { playedAt?: unknown }).playedAt);
++            result.push({ key, song, playedAt: Number.isFinite(playedAt) && playedAt > 0 ? playedAt : Date.now() });
++        }
++        return result.slice(0, PLAY_HISTORY_MAX);
++    } catch {
++        return [];
++    }
++};
++
++const persist = (entries: PlayHistoryEntry[]): void => {
++    try {
++        localStorage.setItem(PLAY_HISTORY_STORAGE_KEY, JSON.stringify(entries));
++    } catch { /* storage full or unavailable */ }
++};
++
++export type PlayHistoryState = {
++    entries: PlayHistoryEntry[];
++    /** A song the Settings page asked to play; App.tsx takes it and starts playback. */
++    pendingReplay: SongResult | null;
++    record: (song: SongResult) => void;
++    remove: (key: string) => void;
++    clear: () => void;
++    requestReplay: (song: SongResult) => void;
++    takePendingReplay: () => SongResult | null;
++};
++
++export const usePlayHistoryStore = create<PlayHistoryState>((set, get) => ({
++    entries: readStoredHistory(),
++    pendingReplay: null,
++    record: (song) => {
++        try {
++            const key = getPlaybackSongKey(song);
++            const existing = get().entries;
++            const head = existing[0];
++            // The song still at the top only gets its time refreshed; anything else moves to the top.
++            const next = head && head.key === key
++                ? [{ ...head, playedAt: Date.now() }, ...existing.slice(1)]
++                : [{ key, song, playedAt: Date.now() }, ...existing.filter(entry => entry.key !== key)].slice(0, PLAY_HISTORY_MAX);
++            persist(next);
++            set({ entries: next });
++        } catch { /* ignore */ }
++    },
++    remove: (key) => {
++        const next = get().entries.filter(entry => entry.key !== key);
++        persist(next);
++        set({ entries: next });
++    },
++    clear: () => {
++        persist([]);
++        set({ entries: [] });
++    },
++    requestReplay: (song) => set({ pendingReplay: song }),
++    takePendingReplay: () => {
++        const pending = get().pendingReplay;
++        if (pending) set({ pendingReplay: null });
++        return pending;
++    },
++}));
 diff --git a/src/stores/usePlaybackSpeedStore.ts b/src/stores/usePlaybackSpeedStore.ts
 new file mode 100644
 index 00000000..5263610b

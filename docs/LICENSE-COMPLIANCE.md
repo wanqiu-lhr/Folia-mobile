@@ -30,7 +30,7 @@
 
 ## 非代码资源的说明
 
-- 应用图标、通知小图标：图标派生自 Folia 上游的 `build/icon.png`（AGPL-3.0 项目资源），通知小图标 `ic_stat_folia.xml` 为本项目手绘的简单音符矢量；均随项目以 AGPL-3.0 提供。
+- 应用图标、通知小图标：图标派生自 Folia 上游的 `build/icon.png`（AGPL-3.0 项目资源），通知小图标 `ic_stat_folia.xml` 与通知 / 桌面歌词图标 `ic_lyrics.xml` 为本项目手绘的简单矢量；均随项目以 AGPL-3.0 提供。
 - 本项目不包含、不托管任何音乐、歌词或封面内容；在线音源请求由用户设备直接发往各音乐平台公开接口，与本项目维护者无关。
 
 ## 与上游的关系 / Relationship with upstream

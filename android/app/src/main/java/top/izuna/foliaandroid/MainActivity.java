@@ -1,6 +1,8 @@
 package top.izuna.foliaandroid;
 
 import android.annotation.SuppressLint;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.app.Activity;
 import android.content.Intent;
@@ -11,6 +13,7 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.media.AudioManager;
+import android.provider.Settings;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -48,12 +51,14 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FoliaMain";
-    public static final String VERSION = "0.8.4-android.26";
+    public static final String VERSION = "1.0.0";
 
     private WebView webView;
     private AppServer server;
     private boolean pendingStorageRequest = false;
     private boolean notifAskedOnPlay = false;
+    /** Set when the page asked for desktop lyrics but the overlay permission is missing. */
+    private volatile boolean pendingOverlayEnable = false;
     private Object pendingToken = null;
     private long lastBackAt = 0L;
     private static MainActivity instance;
@@ -312,6 +317,15 @@ public class MainActivity extends Activity {
             }, "folia-perm-check").start();
         }
         applyShakeSetting();
+        // Back from the system "display over other apps" screen after the page asked for desktop lyrics.
+        if (pendingOverlayEnable) {
+            pendingOverlayEnable = false;
+            if (PlaybackService.canDrawOverlay(this)) {
+                PlaybackService.setLyricsOverlayEnabled(this, true);
+            } else {
+                Toast.makeText(this, "未授予「显示在其他应用上层」，桌面歌词未开启", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     @Override
@@ -371,7 +385,9 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
-    private static final String ESCAPE_KEY_JS = "(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true}));}catch(e){}})();";
+    // Dispatched on document with bubbling so both the topmost Sheet(role=dialog) listeners (on document)
+    // and the settings window listener (on window) receive it; a Sheet that handles it stops propagation.
+    private static final String ESCAPE_KEY_JS = "(function(){try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true,cancelable:true}));}catch(e){}})();";
     /** 1 while any dialog, sheet or the settings window is on screen. */
     private static final String OVERLAY_OPEN_JS = "(function(){try{return document.querySelector('.st-window,[role=\"dialog\"],[aria-modal=\"true\"]')?1:0}catch(e){return 0}})()";
 
@@ -466,6 +482,15 @@ public class MainActivity extends Activity {
                     final String flag = "1".equals(value) ? "1" : "0";
                     activity.evalJs("window.dispatchEvent(new CustomEvent('folia-pref',{detail:{key:'status_overlay',value:'" + flag + "'}}));");
                 }
+                if ("keep_screen_on".equals(key)) {
+                    activity.applyKeepScreenOn();
+                }
+                if ("lyrics_overlay_next".equals(key)) {
+                    PlaybackService.refreshLyricsOverlayStyle();
+                }
+                if ("capsule_lyrics".equals(key)) {
+                    PlaybackService.refreshCapsuleLyrics();
+                }
             } catch (Exception ignored) {}
         }
 
@@ -515,6 +540,68 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Desktop lyrics: the page asks whether the overlay permission has been granted. */
+        @JavascriptInterface
+        public boolean hasLyricsOverlayPermission() {
+            return PlaybackService.canDrawOverlay(activity);
+        }
+
+        @JavascriptInterface
+        public boolean isLyricsOverlayEnabled() {
+            return PlaybackService.isLyricsOverlayPrefOn(activity);
+        }
+
+        /**
+         * Switches the desktop lyrics overlay. Without the overlay permission (first time) this
+         * opens the system screen and returns false; onResume switches the overlay on once granted.
+         */
+        @JavascriptInterface
+        public boolean setLyricsOverlay(boolean enable) {
+            if (enable && !PlaybackService.canDrawOverlay(activity)) {
+                pendingOverlayEnable = true;
+                runOnUiThread(() -> {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(i);
+                        Toast.makeText(MainActivity.this,
+                                "请允许「显示在其他应用上层」，返回后自动开启桌面歌词",
+                                Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        pendingOverlayEnable = false;
+                        try {
+                            Intent all = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
+                            startActivity(all);
+                            Toast.makeText(MainActivity.this,
+                                    "请找到 Folia 并允许「显示在其他应用上层」",
+                                    Toast.LENGTH_LONG).show();
+                        } catch (Exception e2) {
+                            pendingOverlayEnable = false;
+                            Toast.makeText(MainActivity.this, "无法打开悬浮窗权限设置", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+                return false;
+            }
+            return PlaybackService.setLyricsOverlayEnabled(activity, enable);
+        }
+
+        /** Style JSON {font,color,size} for the overlay; stored in SharedPreferences and applied at once. */
+        @JavascriptInterface
+        public void setLyricsOverlayStyle(String json) {
+            try {
+                activity.getSharedPreferences("folia_native", android.content.Context.MODE_PRIVATE)
+                        .edit().putString("lyrics_overlay_style", json == null ? "{}" : json).apply();
+                PlaybackService.refreshLyricsOverlayStyle();
+            } catch (Exception ignored) {}
+        }
+
+        /** Current + next lyric lines from the page, shown by the overlay when it is on. */
+        @JavascriptInterface
+        public void updateLyrics(String json) {
+            PlaybackService.updateLyricsOverlay(json);
+        }
+
         /** Battery charge in percent (0-100), or -1 when it cannot be read. Sticky broadcast, no receiver kept. */
         @JavascriptInterface
         public int getBattery() {
@@ -544,11 +631,31 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setPlaying(boolean playing) {
+            // Keep the screen on while playing only when the "keep_screen_on" pref is on (default on;
+            // Settings -> Playback -> Phone (Android)).
             runOnUiThread(() -> {
                 Window w = activity.getWindow();
-                if (playing) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                if (playing && activity.isPrefOn("keep_screen_on", true)) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             });
+        }
+
+        /** Copies text to the system clipboard (the "copy current lyric" button). */
+        @JavascriptInterface
+        public void copyText(String text) {
+            final String value = text == null ? "" : text;
+            runOnUiThread(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Folia", value));
+                } catch (Exception ignored) {}
+            });
+        }
+
+        /** Moves the desktop lyrics window back to its default position. */
+        @JavascriptInterface
+        public void resetLyricsOverlayPosition() {
+            PlaybackService.resetLyricsOverlayPosition();
         }
 
         @JavascriptInterface
@@ -633,6 +740,18 @@ public class MainActivity extends Activity {
                 activity.finish();
             });
         }
+    }
+
+    /** Applies FLAG_KEEP_SCREEN_ON from "keep_screen_on" and whether music is playing right now. */
+    private void applyKeepScreenOn() {
+        final boolean playing = PlaybackService.isPlayingNow();
+        runOnUiThread(() -> {
+            try {
+                Window w = getWindow();
+                if (playing && isPrefOn("keep_screen_on", true)) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } catch (Exception ignored) {}
+        });
     }
 
     /** A boolean preference of the app's SharedPreferences; the fallback applies while it is unset. */

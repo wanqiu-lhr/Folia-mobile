@@ -23,6 +23,7 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.IBinder;
 import org.json.JSONObject;
 import android.util.Base64;
@@ -52,6 +53,9 @@ public class PlaybackService extends Service {
     public static final String ACTION_PREV = "top.izuna.foliaandroid.action.PREV";
     public static final String ACTION_TOGGLE = "top.izuna.foliaandroid.action.TOGGLE";
     public static final String ACTION_NEXT = "top.izuna.foliaandroid.action.NEXT";
+    /** Notification / capsule action: switch the desktop-lyrics overlay on or off. */
+    public static final String ACTION_TOGGLE_LYRICS = "top.izuna.foliaandroid.action.TOGGLE_LYRICS";
+    private static final String PREFS_NAME = "folia_native";
 
     private static boolean sRunning = false;
     private static boolean sPlaying = false;
@@ -80,6 +84,15 @@ public class PlaybackService extends Service {
     private static String sDiagFocus = "none";
     /** Pauses playback when audio is routed away from headphones / a Bluetooth sink (ACTION_AUDIO_BECOMING_NOISY). */
     private BroadcastReceiver noisyReceiver = null;
+
+    // Desktop lyrics overlay (Folia Android). The service owns the floating window; the web page
+    // feeds the current/next lines through the bridge (updateLyrics) and the settings page (or the
+    // notification action) switches the pref "lyrics_overlay" on and off.
+    private static PlaybackService sInstance = null;
+    private static volatile String sLyricTitle = "";
+    private static volatile String sLyricCurrent = "";
+    private static volatile String sLyricNext = "";
+    private LyricsOverlayWindow lyricsWindow = null;
 
     private static void logUpdate(String line) {
         try {
@@ -248,6 +261,10 @@ public class PlaybackService extends Service {
                 @Override public void onSkipToNext() { sendToPage("next"); }
                 @Override public void onSkipToPrevious() { sendToPage("prev"); }
                 @Override public void onStop() { sendToPage("pause"); }
+                @Override public void onCustomAction(String action, Bundle extras) {
+                    // Desktop lyrics toggle exposed as a session custom action (capsules / media surfaces that list them).
+                    if (ACTION_TOGGLE_LYRICS.equals(action)) toggleLyricsOverlayFromControl(PlaybackService.this);
+                }
             });
             try {
                 session.setPlaybackToLocal(new android.media.AudioAttributes.Builder()
@@ -262,6 +279,8 @@ public class PlaybackService extends Service {
             sDiagError = "media session create failed: " + e;
             Log.w(TAG, "media session create failed", e);
         }
+        sInstance = this;
+        syncLyricsOverlay();
     }
 
     @Override
@@ -277,8 +296,13 @@ public class PlaybackService extends Service {
             }
             sendToPage(js);
         }
+        if (ACTION_TOGGLE_LYRICS.equals(action)) {
+            toggleLyricsOverlayFromControl(this);
+        }
         try {
             startForeground(NOTIF_ID, buildNotification(this));
+            syncLyricsOverlay();
+            renderLyricsText();
         } catch (Exception e) {
             Log.w(TAG, "startForeground failed", e);
         }
@@ -318,6 +342,11 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         sRunning = false;
+        if (sInstance == this) sInstance = null;
+        if (lyricsWindow != null) {
+            try { lyricsWindow.hide(); } catch (Throwable ignored) {}
+            lyricsWindow = null;
+        }
         syncAudioFocus(this, false);
         try {
             if (noisyReceiver != null) unregisterReceiver(noisyReceiver);
@@ -336,6 +365,180 @@ public class PlaybackService extends Service {
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
+    // ------------------------------------------------------------------ desktop lyrics overlay
+
+    private static void runOnMain(Runnable action) {
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(action);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Whether the "desktop lyrics" pref is switched on. */
+    public static boolean isLyricsOverlayPrefOn(Context ctx) {
+        try {
+            return "1".equals(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("lyrics_overlay", "0"));
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** Whether the app may draw over other apps (the overlay permission). */
+    public static boolean canDrawOverlay(Context ctx) {
+        try {
+            return Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(ctx);
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /**
+     * Turns the desktop lyrics on or off. On also starts this foreground service (it owns the
+     * overlay window and its notification), so the overlay survives while the screen is elsewhere.
+     * Announces the new state to the page (`folia-pref` event) and refreshes the notification's
+     * lyrics action. Returns whether the requested state took effect.
+     */
+    public static boolean setLyricsOverlayEnabled(Context context, boolean enable) {
+        Context app = context.getApplicationContext();
+        if (enable && !canDrawOverlay(app)) return false;
+        try {
+            app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putString("lyrics_overlay", enable ? "1" : "0").apply();
+        } catch (Throwable ignored) {}
+        if (enable) {
+            try {
+                Intent i = new Intent(app, PlaybackService.class);
+                i.setAction(ACTION_SHOW);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(i);
+                else app.startService(i);
+            } catch (Throwable e) {
+                Log.w(TAG, "lyrics overlay service start failed", e);
+            }
+        }
+        runOnMain(() -> {
+            PlaybackService inst = sInstance;
+            if (inst != null) {
+                inst.syncLyricsOverlay();
+                inst.renderLyricsText();
+                // Refresh the session (custom action label) and the notification action label.
+                applySession();
+                try { notifyNow(inst); } catch (Throwable ignored) {}
+            }
+        });
+        MainActivity act = MainActivity.getInstance();
+        if (act != null) {
+            act.evalJs("window.dispatchEvent(new CustomEvent('folia-pref',{detail:{key:'lyrics_overlay',value:'"
+                    + (enable ? "1" : "0") + "'}}));");
+        }
+        return true;
+    }
+
+    /**
+     * Toggles the desktop-lyrics overlay from a system control: the notification's lyrics action or the
+     * MediaSession custom action (used by capsules / media surfaces that list custom actions). Without
+     * the overlay permission it only says where to grant it; the page is told through `folia-pref`.
+     */
+    private static void toggleLyricsOverlayFromControl(Context ctx) {
+        if (ctx == null) return;
+        final Context app = ctx.getApplicationContext();
+        boolean enable = !isLyricsOverlayPrefOn(app);
+        if (enable && !canDrawOverlay(app)) {
+            runOnMain(() -> android.widget.Toast.makeText(app,
+                    "请先允许「显示在其他应用上层」：在播放器的「歌词」页签或 设置→播放控制→桌面歌词 开启桌面歌词",
+                    android.widget.Toast.LENGTH_LONG).show());
+            return;
+        }
+        if (!setLyricsOverlayEnabled(app, enable)) {
+            runOnMain(() -> android.widget.Toast.makeText(app, "无法切换桌面歌词", android.widget.Toast.LENGTH_SHORT).show());
+        }
+    }
+
+    /** Called from the page bridge with {"title","artist","current","next"} whenever the lyric line changes. */
+    public static void updateLyricsOverlay(String json) {
+        String previousCurrent = sLyricCurrent;
+        try {
+            JSONObject o = new JSONObject(json == null ? "{}" : json);
+            sLyricTitle = o.optString("title", "");
+            sLyricCurrent = o.optString("current", "");
+            sLyricNext = o.optString("next", "");
+        } catch (Throwable ignored) {
+            return;
+        }
+        final PlaybackService inst = sInstance;
+        if (inst != null) runOnMain(() -> { if (sInstance != null) sInstance.renderLyricsText(); });
+        // "capsule_lyrics": the notification / capsule subtitle follows the current lyric line.
+        String now = sLyricCurrent == null ? "" : sLyricCurrent;
+        if (!now.equals(previousCurrent == null ? "" : previousCurrent)
+                && nativePrefOn(sAppContext, "capsule_lyrics")) {
+            refreshCapsuleLyrics();
+        }
+    }
+
+    /** Whether pref `key` is "1" in the app's native preferences. */
+    private static boolean nativePrefOn(Context ctx, String key) {
+        try {
+            return ctx != null && "1".equals(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(key, "0"));
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    public static boolean isPlayingNow() {
+        return sPlaying;
+    }
+
+    /**
+     * Second line of the media session / notification: with the "capsule_lyrics" pref on it is the
+     * current lyric line, otherwise the artist (album when there is none). Used for both the capsule
+     * (TITLE/ARTIST + display pair) and the notification text.
+     */
+    private static String secondaryLine() {
+        String lyric = sLyricCurrent == null ? "" : sLyricCurrent.trim();
+        if (!lyric.isEmpty() && nativePrefOn(sAppContext, "capsule_lyrics")) return lyric;
+        if (sArtist != null && !sArtist.isEmpty()) return sArtist;
+        return sAlbum == null ? "" : sAlbum;
+    }
+
+    /** Rebuilds the media session + notification after the "capsule_lyrics" switch or the lyric line changed. */
+    public static void refreshCapsuleLyrics() {
+        if (!sRunning) return;
+        applySession();
+        if (sAppContext != null) notifyNow(sAppContext);
+    }
+
+    /** Moves the desktop-lyrics window back to its default spot (Settings -> reset position). */
+    public static void resetLyricsOverlayPosition() {
+        final PlaybackService inst = sInstance;
+        if (inst != null) runOnMain(() -> { if (sInstance != null && sInstance.lyricsWindow != null) sInstance.lyricsWindow.resetPosition(); });
+    }
+
+    /** Re-reads the style pref and restyles the overlay at once (after the settings page changed it). */
+    public static void refreshLyricsOverlayStyle() {
+        final PlaybackService inst = sInstance;
+        if (inst != null) runOnMain(() -> { if (sInstance != null && sInstance.lyricsWindow != null) sInstance.lyricsWindow.applyStyle(); });
+    }
+
+    /** Shows or hides the overlay window to match the pref and the overlay permission. */
+    private void syncLyricsOverlay() {
+        boolean want = isLyricsOverlayPrefOn(this) && canDrawOverlay(this);
+        if (want) {
+            if (lyricsWindow == null) lyricsWindow = new LyricsOverlayWindow(this);
+            try {
+                lyricsWindow.show();
+                lyricsWindow.setLines(sLyricTitle, sLyricCurrent, sLyricNext);
+            } catch (Throwable e) {
+                Log.w(TAG, "lyrics overlay show failed", e);
+            }
+        } else if (lyricsWindow != null) {
+            try { lyricsWindow.hide(); } catch (Throwable ignored) {}
+            lyricsWindow = null;
+        }
+    }
+
+    private void renderLyricsText() {
+        if (lyricsWindow == null) return;
+        lyricsWindow.setLines(sLyricTitle, sLyricCurrent, sLyricNext);
+    }
+
     // ------------------------------------------------------------------ session
 
     private static void sendToPage(String kind) {
@@ -349,13 +552,14 @@ public class PlaybackService extends Service {
         MediaSession s = sSession;
         if (s == null) return;
         try {
+            String secondary = secondaryLine();
             MediaMetadata.Builder mb = new MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, sTitle)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, sArtist)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, secondary)
                     .putString(MediaMetadata.METADATA_KEY_ALBUM, sAlbum)
                     // Some OEM capsules read the display pair rather than TITLE/ARTIST.
                     .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, sTitle)
-                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, sArtist.isEmpty() ? sAlbum : sArtist);
+                    .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, secondary);
             if (sDurationMs > 0) mb.putLong(MediaMetadata.METADATA_KEY_DURATION, sDurationMs);
             if (sArtwork != null) {
                 mb.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, sArtwork);
@@ -367,11 +571,18 @@ public class PlaybackService extends Service {
                     | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
                     | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP;
             long pos = sDurationMs > 0 ? Math.min(sPositionMs, sDurationMs) : sPositionMs;
-            PlaybackState pb = new PlaybackState.Builder()
+            PlaybackState.Builder pb = new PlaybackState.Builder()
                     .setActions(actions)
-                    .setState(sPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, sRate)
-                    .build();
-            s.setPlaybackState(pb);
+                    .setState(sPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, pos, sRate);
+            try {
+                // Desktop lyrics as a session custom action: capsules / media surfaces that list the
+                // session's custom actions get a toggle next to the transport buttons (the notification
+                // carries the same action as its 4th button).
+                boolean lyricsOn = isLyricsOverlayPrefOn(sAppContext);
+                pb.addCustomAction(new PlaybackState.CustomAction.Builder(
+                        ACTION_TOGGLE_LYRICS, lyricsOn ? "关闭桌面歌词" : "桌面歌词", R.drawable.ic_lyrics).build());
+            } catch (Exception ignored) {}
+            s.setPlaybackState(pb.build());
         } catch (Exception e) {
             Log.w(TAG, "applySession failed", e);
         }
@@ -419,9 +630,10 @@ public class PlaybackService extends Service {
         PendingIntent prev = actionIntent(ctx, 1, ACTION_PREV);
         PendingIntent toggle = actionIntent(ctx, 2, ACTION_TOGGLE);
         PendingIntent next = actionIntent(ctx, 3, ACTION_NEXT);
+        PendingIntent lyrics = actionIntent(ctx, 4, ACTION_TOGGLE_LYRICS);
+        boolean lyricsOn = isLyricsOverlayPrefOn(ctx);
 
-        String subtitle = sArtist == null ? "" : sArtist;
-        if (subtitle.isEmpty() && sAlbum != null) subtitle = sAlbum;
+        String subtitle = secondaryLine();
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b = new Notification.Builder(ctx, CHANNEL_ID);
@@ -439,7 +651,9 @@ public class PlaybackService extends Service {
                 .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous, "上一首", prev).build())
                 .addAction(new Notification.Action.Builder(sPlaying ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
                         sPlaying ? "暂停" : "播放", toggle).build())
-                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, "下一首", next).build());
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next, "下一首", next).build())
+                .addAction(new Notification.Action.Builder(R.drawable.ic_lyrics,
+                        lyricsOn ? "关闭桌面歌词" : "桌面歌词", lyrics).build());
         if (sArtwork != null) b.setLargeIcon(sArtwork);
         if (Build.VERSION.SDK_INT >= 31) {
             try { b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE); } catch (Exception ignored) {}

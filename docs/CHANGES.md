@@ -2,7 +2,7 @@
 
 Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e3498c132630b546` (2026-12-24).
 
-所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（56 个文件，约 +2399 / −263 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
+所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（62 个文件，约 +3742 / −264 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
 
 ## 1. 功能删减（按维护者要求）
 
@@ -48,7 +48,7 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 - **新增类名钩子**（仅用于 Android CSS，不影响桌面/网页行为）：`st-tabs` / `st-tab-btn` / `st-tab-mark`、`st-seg` / `st-seg-btn`、`st-toggle` / `st-toggle-knob`、`st-btn` / `st-btn-quiet`、`st-info-btn`、`st-search-field` / `st-search-clear`、`st-compact-nav` / `st-nav-btn`、`st-select-trigger` / `st-select-option` / `st-select-menu`、`st-menu-item`、`st-chips` / `st-chip`、`st-settings-window` / `st-content-scroll` / `st-page-summary`、`st-sheet-close` / `st-sheet-btn`；自定义下拉紧凑项行高 30→36px（同步 `COMPACT_METRICS`）。
 - 版本 `0.8.4-android.21`（versionCode 21）；重新构建 `assets/www` 与 APK。
 
-## 7. 视频层：持久化视频库 + 多视频随机切换（0.8.4-android.26）
+## 7. 视频层：持久化视频库 + 多视频随机切换（0.8.4-android.22）
 
 - **持久化视频库**（Android 应用 / 不支持 File System Access 的环境）：
   - `AppDatabase` 新增 Dexie schema `1.1`，独立对象仓库 `video_layer_videos`（`id, addedAt`，记录含 `name/size/type/addedAt/blob`），与缓存表分开，清理歌词/封面/缓存不会误删视频；已有数据库从 1/0.9 无损升级。
@@ -57,21 +57,21 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
   - 存储不足（`QuotaExceededError`）单独识别并提示；对象 URL 延迟 1.6s 释放以支持淡出过渡。
 - **播放页设置（视频层分组）**：移除单文件「选择视频」在 Android 上的会话级限制，改为「视频库」：`添加视频`（可多选，保存后自动启用并设为当前）、每个视频一行（文件名、大小、「当前」标签、设为当前按钮、删除按钮）、`随机切换` 开关（至少 2 个视频时可用）；添加成功/部分失败/空间不足通过状态提示反馈。
 - **播放层**：`VideoLayer` 用双 `<video>`（当前 + 上一段残影）实现 650ms 淡入淡出切换，封装层透明度实时跟随「不透明度」设置；在随机模式、视频层开启、已保存 ≥2 个视频且音乐播放中时，按 45–90 秒随机间隔切换到另一个随机视频（暂停/隐藏时停止计时）。
-- 新增 i18n 文案（zh-CN / en / in / vi 键齐全），版本 `0.8.4-android.26`（versionCode 26）。
+- 新增 i18n 文案（zh-CN / en / in / vi 键齐全），版本 `0.8.4-android.22`（versionCode 22）。
 - 验证：headless Chrome (800×360) 真页面操作：添加 `beach.mp4` + `city.mp4` → IndexedDB 出现 2 条记录、设置列表显示 2 行与「当前」标签、Toast「已保存 2 个视频」；刷新页面后仍显示 2 个视频并恢复当前选择；点「设为当前」切换成功；删除非当前视频后 IndexedDB 与列表剩余 1 条。`tsc` 无新增错误。
 
-## 8. Android 手机专属实用功能：睡眠定时器、拔出耳机自动暂停、摇一摇切歌（0.8.4-android.26）
+## 8. Android 手机专属实用功能：睡眠定时器、拔出耳机自动暂停、摇一摇切歌（0.8.4-android.23）
 
 - **设置 → 播放控制 →「手机（Android）」**（仅 APK 内显示，桌面/网页不出现）：
   - **睡眠定时器**：复用原有 `useSleepTimerStore` / `useSleepTimer`（此前只有桌面命令面板有入口）。两行：开关 + 时长滑块（5–240 分钟，5 分钟步进，默认 15）；开启后显示实时剩余时间（`m:ss`，超 1 小时 `h:mm:ss`），到点自动暂停播放；修改时长会重新计时；时长写入 `sleep_timer_hours/minutes`。
   - **拔出耳机时自动暂停**（默认开）：原生 `PlaybackService` 用 `ACTION_AUDIO_BECOMING_NOISY` 广播（Go 版本 `registerReceiver`，Android 13+ 带 `RECEIVER_NOT_EXPORTED`），服务存活且正在播放时把 `sPlaying=false`、刷新 MediaSession 并 `onMediaAction('pause')` 给网页；开关存 SharedPreferences `auto_pause_unplug`。
   - **摇一摇切歌**（默认关）：`MainActivity` 注册加速度传感器（仅前台且开关打开时监听，`onPause` 注销），低通重力估计后的线性加速度超过 12 m/s² 触发，冷却 1.2 秒，触发 `onMediaAction('next')` 并弹 Toast「已切到下一首」；开关存 `shake_skip`，`setPref` 时即时生效。
   - 两个开关状态存在应用 SharedPreferences（`folia_native`），通过 `FoliaAndroid.getPref/setPref` 读写（新增 `useAndroidSwitch` 钩子）；`OPTIONS` 同步注册，设置搜索可搜到；四个语言文件补全文案。
-- 顺带修正 `MainActivity.VERSION`（诊断报告里的版本号此前停在 `0.8.4-android.18`）→ `0.8.4-android.26`。
+- 顺带修正 `MainActivity.VERSION`（诊断报告里的版本号此前停在 `0.8.4-android.18`）→ `0.8.4-android.23`。
 - 验证：`tools/test_android_phone_settings.cjs`（headless Chrome 800×360 真页面）：新分组页签出现、默认值正确（睡眠关 / 自动暂停开 / 摇一摇关 / 时长 15 分钟）；开启睡眠定时器后 15 分钟倒计时生效并在 3 秒内递减（14:59→14:56）；拖到 45 分钟重新计时（44:59）且 `sleep_timer_minutes=45`；关闭后提示恢复；摇一摇开关写入 `shake_skip=1`；自动暂停开关写入 `auto_pause_unplug=0/1`。`tsc` 无新增错误。
 - 输出 `outputs/Folia-Android-0.8.4.apk`（160,964,873 字节，versionCode 26）；APK 内 JS 含 `androidPhoneSettings`，dex 含 `shake_skip` / `auto_pause_unplug` / `BECOMING_NOISY` / `0.8.4-android.26`。
 
-## 9. 播放速度、时间/电量浮层、视频随机切换改为「播完一首歌后切换」（0.8.4-android.26）
+## 9. 播放速度、时间/电量浮层、视频随机切换改为「播完一首歌后切换」（0.8.4-android.24）
 
 - **播放速度（设置 → 播放控制 →「手机（Android）」）**：Chips 0.5× / 0.75× / 1× / 1.25× / 1.5× / 2×，写入 `localStorage.playback_speed`（新 store `src/stores/usePlaybackSpeedStore.ts`）。`usePlaybackAudioBridge` 把速度写到音频元素的 `defaultPlaybackRate`（换歌自动保持）和 `playbackRate`，并在 `loadstart/loadedmetadata/play` 时重申、`ratechange` 被改回时（如自动过渡的变速结束恢复 1×）在非 1× 时纠正。音调由浏览器 `preservesPitch` 默认保持。`syncMediaSession` 读取 `audio.playbackRate`，通知/胶囊的播放速率随之同步。
 - **显示时间与电量（默认关）**：`MainActivity.NativeBridge` 新增 `getBattery()`（读 `ACTION_BATTERY_CHANGED` 粘性广播，返回 0–100 或 -1）；`setPref('status_overlay')` 通过 `CustomEvent('folia-pref')` 通知网页。`shim.js` 末尾新增状态浮层：开启时在右下角显示 `HH:MM · 电量%` 小胶囊（`pointer-events:none`，不挡触摸，z-index 2147483000），每 10 秒更新；关闭即移除；开关持久化在 SharedPreferences `status_overlay`。设置行同样由 `useAndroidSwitch` 驱动。
@@ -82,9 +82,9 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
   - 文案 `videoLayerRandomDesc`（四语言）："每播完一首歌后，随机换一个已保存的视频（至少保存 2 个后可用）。" / "After each song finishes, switch to a random saved video (needs at least 2 saved videos)."
 - 验证：`tools/test_android_phone_settings.cjs` 增加播放速度与浮层开关断言：Chips 默认 1×；点 1.5× → `playback_speed=1.5` 且仅 1.5× 选中；点回 1× → `1`；浮层开关写入 `status_overlay=1/0`。`tools/test_status_overlay.cjs` 加载真实 `shim.js`：关时无元素；`status_overlay=1` 重载后出现 `21:23 · 86%` 于 [709,332,81,20]（800×360 屏幕右下角）、`pointer-events:none`、点击穿透；`folia-pref` 事件可即时隐藏/显示。`tsc` 无新增错误。
 - 说明：视频随机切换的触发依赖播放状态与歌曲变化，自动化环境无真实播放，未做端到端触发验证；逻辑已按上述条件实现并经过类型检查与构建。
-- 版本 `0.8.4-android.26`（versionCode 26）；`MainActivity.VERSION` 改为 `0.8.4-android.26`。
+- 版本 `0.8.4-android.24`（versionCode 24）；`MainActivity.VERSION` 改为 `0.8.4-android.24`。
 
-## 10. 帮助页按 Folia-mobile 重写 + 检查更新（0.8.4-android.26）
+## 10. 帮助页按 Folia-mobile 重写 + 检查更新（0.8.4-android.25）
 
 - 需求：按 Folia-mobile 项目重写帮助页（原帮助页是上游 Folia 的「版本更新 / 遇到问题？/ Discord / QQ 群」与「非官方构建」提示，不适用于本移植版），并「继续加实用功能」。
 - `HelpPage.tsx`：`isAndroidApp()` 时渲染新的 `AndroidHelpPage`（桌面/网页分支保持上游原样）。
@@ -115,6 +115,39 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 - 版本 `0.8.4-android.26`（versionCode 26；`MainActivity.VERSION` 同步），56 个网页文件 +2399 / −263 行。
 - 输出：`outputs/Folia-Android-0.8.4.apk`（162,636,736 字节，sha256 3c046345…c514）；APK 内 JS 含 androidBackupExported / sleep_timer_after_track / volume_key_skip，dex 含 volume_key_skip / getMediaVolume / setMediaVolume / getAllPrefs / 0.8.4-android.26。
 
+## 12. 播放历史、桌面悬浮歌词、播放页手势（0.8.4-android.27）
+
+- **播放历史**（`stores/usePlayHistoryStore.ts`，localStorage `play_history_v1`，最多 100 条）：记录每首开始播放的歌（`getPlaybackSongKey` 去重、置顶），设置 → 播放控制 →「手机（Android）」→「播放历史」打开列表，点歌重新播放（`requestReplay` → App 用 `playSong(song, [song], false)` 起播），可单条移除与清空。
+- **桌面悬浮歌词**（`LyricsOverlayWindow.java` + `hooks/useAndroidExtras.ts` 的 `useAndroidLyricsBridge` / `pickLyricLines`）：把当前句 + 下一句推给原生 `updateLyrics`；`TYPE_APPLICATION_OVERLAY` 悬浮窗，当前句跑马灯、下一句小字，可拖动并记忆位置（`lyrics_overlay_x/y`）；首次开启无权限时跳系统「显示在其他应用上层」页，返回自动开启；通知第 4 个动作 `ACTION_TOGGLE_LYRICS` 切换，`folia-pref` 事件同步设置页开关；`AndroidManifest` 增加 `SYSTEM_ALERT_WINDOW`，新增 `res/drawable/ic_lyrics.xml`。
+- **播放页手势**（`hooks/useAndroidPlayerGestures.ts`，仅 `view==='player'`）：双击空白处切换播放/暂停，左滑下一首、右滑上一首；从按钮 / 链接 / 输入框 / 滑块 / 开关 / 页签 / 对话框 / 设置窗口起手、竖向拖动、长按都忽略；调试记录 `window.__foliaGestures`。
+- 版本 `0.8.4-android.27`（versionCode 27）。
+
+## 13. 桌面歌词样式与胶囊歌词、音乐账号与登录提示、5 个手机新功能（0.8.4-android.28）
+
+- **桌面歌词样式与播放器一致**：`PlaybackPage.tsx` 的 `LYRICS_STYLES` 改为播放器 19 个歌词样式（调谐 / 商籁 / 凝彩 / 绘光 / 花火 / 町景 / 雾笺 / 隐喻 / 流光 / 心象 / 云阶 / 浮名 / 倾诉 / 回环 / 莫奈 / 时计 / 群唱 / 镜台 / 静止，标签复用 `ui.visualizer*` 键，默认流光，旧的 sans/light/heavy/serif/mono 自动映射）；`LyricsOverlayWindow.applyStyle()` 为每种样式定义字体族、字重/斜体、字距、字宽、字号倍率、光晕半径、底色/圆角/内边距（镜台=大字距+方块底、回环=细体+描边圆环胶囊、时计=等宽+方正深底、绘光=细体强光晕无底等）。
+- **设置里登录音乐账号**：`GeneralPage.tsx` 新增 Android 专用分组「音乐账号」（`id=androidMusicAccounts`，已注册 OPTIONS 可搜索），每平台一行（PlatformMark + 名称 + 已登录昵称 / 未登录 / 已失效 / 检查中 + 登录 / 重新登录 / 账号按钮），点击 `openLoginWindow(providerId)` 打开原登录窗口；订阅 `omni.subscribeProviders` 与账户 store 实时刷新。
+- **首次打开提示登录**：`components/login/AndroidLoginPrompt.tsx`（`login_prompt_done` 只提示一次；等原有首启弹窗 / 登录窗 / 其他弹窗关闭后再出现；已登录则静默跳过；「去登录」打开登录窗口，「暂不登录」或 Esc 关闭；登录成功自动消失）。
+- **5 个新功能**：
+  1. 通知栏 / 灵动胶囊显示当前歌词（`capsule_lyrics`，默认关）：`PlaybackService.secondaryLine()` 在开启且当前句非空时作为 METADATA ARTIST / DISPLAY_SUBTITLE 与通知正文，`updateLyricsOverlay` 检测到当前句变化时 `refreshCapsuleLyrics()`；
+  2. 播放时保持屏幕常亮（`keep_screen_on`，默认开）：`setPlaying` 按 `playing && pref` 控制 `FLAG_KEEP_SCREEN_ON`，`setPref` 即时重算；
+  3. 桌面歌词「显示下一句」开关（`lyrics_overlay_next`，默认开）与「重置位置」（桥 `resetLyricsOverlayPosition` → `LyricsOverlayWindow.resetPosition()` 清 x/y 回默认位）；
+  4. 播放页手势开关（`player_gestures`，默认开）：手势钩子在 touchstart 时读取 pref；
+  5. 「复制当前歌词」（桥 `copyText` → 原生 ClipboardManager；无歌词复制「歌名 - 歌手」）。
+- **修复**：`MainActivity` 返回键/关闭弹层用的 Escape 事件改在 `document` 上派发（bubbles）——此前派发在 `window`，监听 `document` 的 Sheet（登录窗口、列表弹层）收不到，现在 Sheet 处理后会 stopPropagation，设置窗口（监听 window）仍能收到。
+- 版本 `0.8.4-android.28`（versionCode 28）。
+
+## 14. 桌面歌词开关移入播放器「歌词」页签；通知 / 胶囊控制桌面歌词（0.8.4-android.29）
+
+- 去掉右侧悬浮按钮（删除 `AndroidLyricsOverlayButton.tsx` 与 `.folia-lyrics-fab` 样式），改为在播放器面板的 **「歌词」页签** 顶部（`SourceTab.tsx`，在线 / 本地 / Navidrome 歌曲共用）新增 Android 专用「桌面歌词」开关行（复用 `useLyricsOverlayEnabled`，状态与设置页、通知、胶囊经 `folia-pref` 同步）；行提示指向 设置 → 播放控制 → 桌面歌词 调整样式。
+- 灵动胶囊 / 通知控制：`PlaybackService.applySession()` 为 `PlaybackState` 增加 CustomAction（`ACTION_TOGGLE_LYRICS`，名称「桌面歌词 / 关闭桌面歌词」，图标 `ic_lyrics`），`MediaSession.Callback.onCustomAction(String, Bundle)` 接管；新增 `toggleLyricsOverlayFromControl(Context)` 统一通知动作与自定义动作的开关逻辑（无权限 Toast 指引授权），`setLyricsOverlayEnabled` 刷新会话与通知按钮文字。
+- 版本 `0.8.4-android.29`（versionCode 29）。
+
+## 15. 1.0.0 正式版
+
+- 版本号改为 **`1.0.0`**（`versionName "1.0.0"`，`versionCode 30`，`MainActivity.VERSION = "1.0.0"`），整合 android.1–29 全部功能。
+- 帮助页「检查更新」改为按版本号数字逐段比较（`v1.0.0`、`v1.0.1`…；旧标签 `v0.8.4-android.N` 仍可正确比较），修复 1.0.0 下无法识别自身为最新版本的问题。
+- 更新中英双语项目简介、发布说明与文档；补丁（62 个文件，约 +3742 / −264 行）含全部新增文件（`AndroidLoginPrompt.tsx`、`useAndroidExtras.ts`、`useAndroidLyricsOverlay.ts`、`useAndroidPlayerGestures.ts`、`usePlayHistoryStore.ts` 等）。
+
 ## 版本记录
 
 | versionName | 说明 |
@@ -138,8 +171,12 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 | 0.8.4-android.17–19 | 内部迭代（未单独公开发布）：播控与诊断细节打磨；修复暂停后无法继续播放（不再暂停 WebView） |
 | 0.8.4-android.20 | 首个公开发布版本：整理仓库与构建脚本，仅保留酷狗 / QQ 音乐 / 网易云音乐三个在线音源 |
 | 0.8.4-android.21 | 安卓触控 UI 与组件打磨：设置紧凑顶栏 + 全宽双列（600px 起）、大号触控控件（页签/分段/按钮/下拉/滑块/开关热区）、卡片圆角与行高、帮助页隐藏键盘表、双列滚动高亮修复、主页书脊加大 |
-| 0.8.4-android.26 | 视频层视频库：多视频添加并持久化到应用数据（重启自动恢复）、列表管理/设为当前/删除、播放时 45–90 秒随机切换 + 650ms 淡入淡出；Android 设置页不再每次重新选视频 |
-| 0.8.4-android.26 | 手机专属实用功能：设置里新增睡眠定时器（5–240 分钟 + 实时倒计时 + 到点暂停）、拔出耳机/断开蓝牙自动暂停（默认开）、摇一摇切歌（默认关）；修正诊断版本号常量 |
-| 0.8.4-android.26 | 播放速度 0.5×–2×（切歌保持）、右下角时间+电量浮层（默认关）、视频随机切换改为每播完一首歌后切换（替换 45–90 秒定时） |
-| 0.8.4-android.26 | 帮助页按 Folia-mobile 重写（使用指南 / 项目与反馈 / 版本与设备 / AGPL 链接），新增「检查更新」对比 GitHub 最新 Release 并直达下载；移除上游 Discord / QQ 群 / 帮助弹窗 |
+| 0.8.4-android.22 | 视频层视频库：多视频添加并持久化到应用数据（重启自动恢复）、列表管理/设为当前/删除、播放时 45–90 秒随机切换 + 650ms 淡入淡出；Android 设置页不再每次重新选视频 |
+| 0.8.4-android.23 | 手机专属实用功能：设置里新增睡眠定时器（5–240 分钟 + 实时倒计时 + 到点暂停）、拔出耳机/断开蓝牙自动暂停（默认开）、摇一摇切歌（默认关）；修正诊断版本号常量 |
+| 0.8.4-android.24 | 播放速度 0.5×–2×（切歌保持）、右下角时间+电量浮层（默认关）、视频随机切换改为每播完一首歌后切换（替换 45–90 秒定时） |
+| 0.8.4-android.25 | 帮助页按 Folia-mobile 重写（使用指南 / 项目与反馈 / 版本与设备 / AGPL 链接），新增「检查更新」对比 GitHub 最新 Release 并直达下载；移除上游 Discord / QQ 群 / 帮助弹窗 |
 | 0.8.4-android.26 | 5 个实用功能：音量键切歌（可开关）、应用内媒体音量滑块、睡眠定时器常用时长 + 播完当前歌曲后暂停、设置导出/导入 JSON 备份、返回键先关弹窗再双击退出 |
+| 0.8.4-android.27 | 播放历史（最多 100 首，可重播 / 单条移除 / 清空）、桌面悬浮歌词（当前句 + 下一句、可拖动记忆位置、首个通知第 4 个按钮切换）、播放页手势（双击暂停 / 继续、左滑下一首、右滑上一首） |
+| 0.8.4-android.28 | 桌面歌词 19 种样式（与播放器歌词样式同名：调谐…镜台、静止，各有字体 / 字距 / 光效 / 底色）、显示下一句、重置位置、复制当前歌词；设置 → 通用 →「音乐账号」（网易云 / 酷狗 / QQ 音乐状态与登录入口）；首次启动「登录音乐账号」提示；胶囊 / 通知副标题显示歌词、播放时保持常亮、播放页手势开关；修复返回键关闭弹层事件派发 |
+| 0.8.4-android.29 | 桌面歌词开关移入播放器「歌词」页签（状态与设置 / 通知 / 胶囊同步），移除右侧悬浮按钮；MediaSession 自定义动作 + 通知第 4 个动作共用 `toggleLyricsOverlayFromControl` 控制桌面歌词 |
+| **1.0.0** | 正式版（versionCode 30）：整合全部功能，版本号 1.0.0，「检查更新」改为数字版本比较，重写中英双语项目简介与发布说明 |
