@@ -26,7 +26,7 @@ index e36df222..58dff076 100644
          return !isLoopbackHost(window.location.hostname) || MOBILE_UA.test(userAgent);
      } catch {
 diff --git a/src/App.tsx b/src/App.tsx
-index 113338a8..f7dd54a4 100644
+index 113338a8..5ff54b2e 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -6,8 +6,6 @@ import { loadCachedOrFetchCover } from './services/coverCache';
@@ -54,7 +54,25 @@ index 113338a8..f7dd54a4 100644
  import ReleaseNotesDialog from './components/modal/ReleaseNotesDialog';
  import LegacyModelsPrompt from './components/modal/LegacyModelsPrompt';
  import { PlaybackEntryViewPrompt } from './components/modal/playback-entry-view/PlaybackEntryViewPrompt';
-@@ -2916,10 +2912,6 @@ export default function App() {
+@@ -2631,6 +2627,17 @@ export default function App() {
+                     return;
+                 }
+ 
++                // Sleep timer "pause after this track": the song finished, so stop here instead of
++                // starting the next one. One-shot: the flag switches itself off. Not reached in
++                // loop-one, where the audio element loops without an `ended` event.
++                const sleepTimerState = useSleepTimerStore.getState();
++                if (sleepTimerState.sleepTimerAfterTrack) {
++                    sleepTimerState.handleSetSleepTimerAfterTrack(false);
++                    pausePlayback();
++                    setStatusMsg({ type: 'info', text: t('notifications.sleepAfterTrackPaused') });
++                    return;
++                }
++
+                 // If single loop is active, native loop handles it.
+                 // If not, we handle queue logic.
+                 if (effectiveLoopMode !== 'one') {
+@@ -2916,10 +2923,6 @@ export default function App() {
              {/* 旧版 automix 模型留在用户自选目录里时，问一次要不要删；没有就什么都不画。 */}
              <LegacyModelsPrompt isDaylight={isDaylight} />
  
@@ -65,7 +83,7 @@ index 113338a8..f7dd54a4 100644
              {currentView === 'player' && !(isLyricMatchOpen && isLocalPlaybackSong(currentSong)) && (
                  <PlayerPanel model={playerPanelModel} />
              )}
-@@ -2937,17 +2929,6 @@ export default function App() {
+@@ -2937,17 +2940,6 @@ export default function App() {
                  isFoliaSongLiked={isFoliaSongLiked}
              />
  
@@ -83,7 +101,7 @@ index 113338a8..f7dd54a4 100644
              <CommandPalette
                  activeIndex={commandPalette.activeIndex}
                  activePreview={commandPalette.activePreview}
-@@ -2986,7 +2967,6 @@ export default function App() {
+@@ -2986,7 +2978,6 @@ export default function App() {
                  isDaylight={isDaylight}
                  onClose={startupExperience.closeReleaseNotes}
              />
@@ -1137,14 +1155,16 @@ index 48caf126..f1f7ce05 100644
      );
  };
 diff --git a/src/components/modal/settings/pages/PlaybackPage.tsx b/src/components/modal/settings/pages/PlaybackPage.tsx
-index c696654e..ec6fc57a 100644
+index c696654e..bc6b0b84 100644
 --- a/src/components/modal/settings/pages/PlaybackPage.tsx
 +++ b/src/components/modal/settings/pages/PlaybackPage.tsx
-@@ -7,9 +7,11 @@ import { transitionCapabilities } from '../../../../services/automix/stems';
+@@ -7,9 +7,13 @@ import { transitionCapabilities } from '../../../../services/automix/stems';
  import { announceTransition, type TransitionRenderer } from '../../../../services/automix/transitionCue';
  import { canAnalyseTracks } from '../../../../services/automix/transitionStrategy';
  import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore';
 +import { useSleepTimerStore } from '../../../../stores/useSleepTimerStore';
++import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
++import { exportAndroidSettingsBackup, importAndroidSettingsBackup } from '../../../../services/androidSettingsBackup';
 +import { PLAYBACK_SPEED_OPTIONS, usePlaybackSpeedStore } from '../../../../stores/usePlaybackSpeedStore';
  import { useAutomixSettingsStore } from '../../../../stores/useAutomixSettingsStore';
  import { useDesktopSettingsStore } from '../../../../stores/useDesktopSettingsStore';
@@ -1153,17 +1173,18 @@ index c696654e..ec6fc57a 100644
  import { Button, Chips, Group, Reveal, Row, Segmented, Slider, Status, Toggle, option, type SettingsGroupDef, type SettingsOptionDef } from '../kit';
  import AudioOutputDeviceRow from './AudioOutputDeviceRow';
  import HifiSettings, { HIFI_OPTIONS } from './hifi/HifiSettings';
-@@ -23,6 +25,9 @@ import { useSettingsPage } from './settingsPageContext';
+@@ -23,6 +27,10 @@ import { useSettingsPage } from './settingsPageContext';
  const TRANSITION: SettingsGroupDef = { id: 'transitionSettings', titleKey: 'options.transitionSettings' };
  const SOUND: SettingsGroupDef = { id: 'audioOutputSettings', titleKey: 'options.settingsHeadingSound' };
  const BEHAVIOR: SettingsGroupDef = { id: 'queueSettings', titleKey: 'options.settingsHeadingPlaybackBehavior' };
 +// Folia Android: phone-only conveniences (sleep timer, unplug pause, shake to skip). The other pages are
 +// shared with the desktop app; this one is drawn only inside the Android WebView.
 +const PHONE: SettingsGroupDef = { id: 'androidPhoneSettings', titleKey: 'options.settingsHeadingAndroidPhone', available: () => isAndroidApp() };
++const BACKUP: SettingsGroupDef = { id: 'androidBackupSettings', titleKey: 'options.settingsHeadingAndroidBackup', available: () => isAndroidApp() };
  
  const O = {
      transition: option(TRANSITION, 'transitionEnable', 'options.transitionEnable'),
-@@ -44,7 +49,93 @@ const O = {
+@@ -44,7 +52,223 @@ const O = {
      voiceInputPause: option(BEHAVIOR, 'voiceInputPause', 'options.voiceInputPause', { electronOnly: true, available: () => runsOnWindows() }),
  };
  
@@ -1175,9 +1196,18 @@ index c696654e..ec6fc57a 100644
 +    shakeSkip: option(PHONE, 'androidShakeSkip', 'options.androidShakeSkip', { available: () => isAndroidApp() }),
 +    playbackSpeed: option(PHONE, 'androidPlaybackSpeed', 'options.androidPlaybackSpeed', { available: () => isAndroidApp() }),
 +    statusOverlay: option(PHONE, 'androidStatusOverlay', 'options.androidStatusOverlay', { available: () => isAndroidApp() }),
++    mediaVolume: option(PHONE, 'androidMediaVolume', 'options.androidMediaVolume', { available: () => isAndroidApp() }),
++    volumeKeySkip: option(PHONE, 'androidVolumeKeySkip', 'options.androidVolumeKeySkip', { available: () => isAndroidApp() }),
++    sleepTimerPresets: option(PHONE, 'androidSleepTimerPresets', 'options.androidSleepTimerPresets', { available: () => isAndroidApp() }),
++    sleepAfterTrack: option(PHONE, 'androidSleepAfterTrack', 'options.androidSleepAfterTrack', { available: () => isAndroidApp() }),
 +};
 +
-+export const OPTIONS: SettingsOptionDef[] = [...HIFI_OPTIONS, ...Object.values(O), ...Object.values(P)];
++const B = {
++    backupExport: option(BACKUP, 'androidBackupExport', 'options.androidBackupExport', { available: () => isAndroidApp() }),
++    backupImport: option(BACKUP, 'androidBackupImport', 'options.androidBackupImport', { available: () => isAndroidApp() }),
++};
++
++export const OPTIONS: SettingsOptionDef[] = [...HIFI_OPTIONS, ...Object.values(O), ...Object.values(P), ...Object.values(B)];
 +
 +// The Android app's own switches live in SharedPreferences (reachable from the native side, which has to
 +// read them while the WebView is asleep), so they are not in a zustand store like the other options.
@@ -1214,6 +1244,8 @@ index c696654e..ec6fc57a 100644
 +        toggle: state.handleToggleSleepTimer,
 +        setHours: state.handleSetSleepTimerHours,
 +        setMinutes: state.handleSetSleepTimerMinutes,
++        afterTrack: state.sleepTimerAfterTrack,
++        setAfterTrack: state.handleSetSleepTimerAfterTrack,
 +    })));
 +    const totalMinutes = timer.hours * 60 + timer.minutes;
 +    const running = timer.enabled && timer.deadline !== null;
@@ -1252,25 +1284,145 @@ index c696654e..ec6fc57a 100644
 +                    format={minutes => t('options.androidSleepTimerMinutesValue', { minutes })}
 +                />
 +            </Row>
++            <Row sub option={P.sleepTimerPresets}>
++                <Chips
++                    items={[15, 30, 60, 90, 120].map(minutes => ({
++                        id: `androidSleepPreset-${minutes}`,
++                        label: t('options.androidSleepTimerMinutesValue', { minutes }),
++                        checked: totalMinutes === minutes,
++                        onChange: () => setTotalMinutes(minutes),
++                    }))}
++                />
++            </Row>
++            <Row sub option={P.sleepAfterTrack} hint={t('options.androidSleepAfterTrackDesc')}>
++                <Toggle checked={timer.afterTrack} onChange={timer.setAfterTrack} />
++            </Row>
 +        </>
++    );
++};
++
++// ---------------------------------------------------------------- Folia-mobile: media volume, backup
++
++type AndroidVolumeBridge = {
++    FoliaAndroid?: {
++        getMediaVolume?: () => number;
++        setMediaVolume?: (percent: number) => void;
++    };
++};
++
++/** The system media volume in percent (0-100), or null when the bridge has none. */
++const readMediaVolume = (): number | null => {
++    try {
++        const value = (window as unknown as AndroidVolumeBridge).FoliaAndroid?.getMediaVolume?.();
++        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
++            return Math.max(0, Math.min(100, Math.round(value)));
++        }
++    } catch { /* ignore */ }
++    return null;
++};
++
++/** Slider for the phone's media stream volume (AudioManager STREAM_MUSIC), in step with the volume keys. */
++const AndroidMediaVolumeRow: React.FC = () => {
++    const { t } = useTranslation();
++    const [volume, setVolume] = React.useState<number | null>(() => readMediaVolume());
++    const update = (next: number) => {
++        const clamped = Math.max(0, Math.min(100, Math.round(next)));
++        setVolume(clamped);
++        try {
++            (window as unknown as AndroidVolumeBridge).FoliaAndroid?.setMediaVolume?.(clamped);
++        } catch { /* ignore */ }
++    };
++    return (
++        <Row option={P.mediaVolume} hint={t('options.androidMediaVolumeDesc')}>
++            {volume === null ? (
++                <span className="text-xs text-[color:var(--st-t3)]">{t('options.androidMediaVolumeUnavailable')}</span>
++            ) : (
++                <Slider value={volume} min={0} max={100} step={1} onChange={update} format={value => `${value}%`} />
++            )}
++        </Row>
++    );
++};
++
++/** Export the app's settings as a JSON file, and restore them from such a file (page reloads after). */
++const AndroidBackupRows: React.FC = () => {
++    const { t } = useTranslation();
++    const [busy, setBusy] = React.useState(false);
++    const fileRef = React.useRef<HTMLInputElement | null>(null);
++
++    const handleExport = () => {
++        try {
++            const { backup, fileName } = exportAndroidSettingsBackup();
++            const count = Object.keys(backup.web).length + Object.keys(backup.android).length;
++            setStatusMessage({ type: 'success', text: t('options.androidBackupExported', { name: fileName, count }) });
++        } catch {
++            setStatusMessage({ type: 'error', text: t('options.androidBackupExportFailed') });
++        }
++    };
++
++    const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
++        const file = event.target.files?.[0];
++        event.target.value = '';
++        if (!file || busy) return;
++        setBusy(true);
++        try {
++            const text = await file.text();
++            const result = importAndroidSettingsBackup(text);
++            if (!result.ok) {
++                setStatusMessage({
++                    type: 'error',
++                    text: t(result.reason === 'format' ? 'options.androidBackupInvalid' : 'options.androidBackupImportFailed'),
++                });
++                return;
++            }
++            setStatusMessage({ type: 'success', text: t('options.androidBackupImported', { count: result.web + result.android }) });
++            window.setTimeout(() => {
++                try { window.location.reload(); } catch { /* ignore */ }
++            }, 900);
++        } catch {
++            setStatusMessage({ type: 'error', text: t('options.androidBackupImportFailed') });
++        } finally {
++            setBusy(false);
++        }
++    };
++
++    return (
++        <Group def={BACKUP}>
++            <Row option={B.backupExport} hint={t('options.androidBackupExportDesc')}>
++                <Button onClick={handleExport}>{t('options.androidBackupExportBtn')}</Button>
++            </Row>
++            <Row option={B.backupImport} hint={t('options.androidBackupImportDesc')}>
++                <input
++                    ref={fileRef}
++                    type="file"
++                    accept=".json,application/json"
++                    data-folia-backup="1"
++                    style={{ display: 'none' }}
++                    onChange={event => void handleFile(event)}
++                />
++                <Button onClick={() => { try { fileRef.current?.click(); } catch { /* ignore */ } }} disabled={busy}>
++                    {t('options.androidBackupImportBtn')}
++                </Button>
++            </Row>
++        </Group>
 +    );
 +};
  
  /**
   * The pass an animation chip plays when it is switched on: a ten-second blend at 120 BPM, addressed
-@@ -91,6 +182,11 @@ const PlaybackPage: React.FC = () => {
+@@ -91,6 +315,12 @@ const PlaybackPage: React.FC = () => {
      })));
      const preventSleep = useDesktopSettingsStore(state => state.preventDisplaySleepDuringPlayback);
      const setPreventSleep = useDesktopSettingsStore(state => state.handleTogglePreventDisplaySleepDuringPlayback);
 +    const [unplugPause, setUnplugPause] = useAndroidSwitch('auto_pause_unplug', true);
 +    const [shakeSkip, setShakeSkip] = useAndroidSwitch('shake_skip', false);
 +    const [statusOverlay, setStatusOverlay] = useAndroidSwitch('status_overlay', false);
++    const [volumeKeySkip, setVolumeKeySkip] = useAndroidSwitch('volume_key_skip', false);
 +    const playbackSpeed = usePlaybackSpeedStore(state => state.playbackSpeed);
 +    const setPlaybackSpeed = usePlaybackSpeedStore(state => state.handleSetPlaybackSpeed);
  
      // Asked on every render, not kept: whether the models are on disk can change while the page is
      // open, and the subscription below only makes the page render again when it does.
-@@ -251,6 +347,31 @@ const PlaybackPage: React.FC = () => {
+@@ -251,6 +481,36 @@ const PlaybackPage: React.FC = () => {
                      </Row>
                  )}
              </Group>
@@ -1297,8 +1449,13 @@ index c696654e..ec6fc57a 100644
 +                    <Row option={P.statusOverlay} hint={t('options.androidStatusOverlayDesc')}>
 +                        <Toggle checked={statusOverlay} onChange={setStatusOverlay} />
 +                    </Row>
++                    <AndroidMediaVolumeRow />
++                    <Row option={P.volumeKeySkip} hint={t('options.androidVolumeKeySkipDesc')}>
++                        <Toggle checked={volumeKeySkip} onChange={setVolumeKeySkip} />
++                    </Row>
 +                </Group>
 +            )}
++            {isAndroidApp() && <AndroidBackupRows />}
          </>
      );
  };
@@ -2023,10 +2180,18 @@ index 32013248..85bb52b5 100644
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
 diff --git a/src/i18n/locales/en.ts b/src/i18n/locales/en.ts
-index 3e99f4c0..6ee554d4 100644
+index 3e99f4c0..b4328f8f 100644
 --- a/src/i18n/locales/en.ts
 +++ b/src/i18n/locales/en.ts
-@@ -2671,6 +2671,37 @@ export default {
+@@ -776,6 +776,7 @@ export default {
+     "sleepTimerOn": "Sleep timer armed",
+     "sleepTimerOff": "Sleep timer cancelled",
+     "sleepTimerPlaybackPaused": "Sleep timer ended; playback paused",
++    "sleepAfterTrackPaused": "The current song finished, playback is paused",
+     "taskbarHidden": "Main window taskbar icon hidden",
+     "taskbarRestored": "Main window taskbar icon restored",
+     "openPlayerOnLaunch": "Launch directly to playback view",
+@@ -2671,6 +2672,37 @@ export default {
      "qqGroupNumberCopied": "Group number copied",
      "releaseNotes": "What's new",
      "releaseNotesDescription": "Review the changes in this version",
@@ -2064,7 +2229,7 @@ index 3e99f4c0..6ee554d4 100644
      "majorUpdateLabel": "{{codename}} Update · Major update",
      "servicePackLabel": "{{codename}} Update SP{{servicePack}} · Major update",
      "ponder": "Ponder Help",
-@@ -4732,6 +4763,19 @@ export default {
+@@ -4732,6 +4764,19 @@ export default {
      "videoLayerPickFile": "Choose video",
      "videoLayerRegrant": "Allow access again",
      "videoLayerClearFile": "Clear local video",
@@ -2084,7 +2249,7 @@ index 3e99f4c0..6ee554d4 100644
      "videoLayerPickFailed": "Could not open the video",
      "videoLayerUrl": "Video URL",
      "videoLayerUrlDesc": "Used when no local video is chosen.",
-@@ -4759,6 +4803,20 @@ export default {
+@@ -4759,6 +4804,40 @@ export default {
      "neteaseScrobbleSignInHint": "Sign in to NetEase Cloud Music to use this.",
      "queueDefaultBehavior": "Default position when adding to queue",
      "settingsHeadingPlaybackBehavior": "Playback behavior",
@@ -2102,14 +2267,42 @@ index 3e99f4c0..6ee554d4 100644
 +    "androidPlaybackSpeedDesc": "0.5×–2×, kept across songs; the pitch stays the same.",
 +    "androidStatusOverlay": "Show time and battery",
 +    "androidStatusOverlayDesc": "Show the clock and battery level in the bottom-right corner while in immersive full screen.",
++    "settingsHeadingAndroidBackup": "Backup & restore",
++    "androidMediaVolume": "Media volume",
++    "androidMediaVolumeDesc": "Adjust the system media volume (kept in sync with the volume keys).",
++    "androidMediaVolumeUnavailable": "Volume unavailable",
++    "androidVolumeKeySkip": "Volume keys skip tracks",
++    "androidVolumeKeySkipDesc": "When on, volume up goes to the next track and volume down to the previous one; use the Media volume slider above to change the volume.",
++    "androidSleepTimerPresets": "Common durations",
++    "androidSleepAfterTrack": "Pause after this track",
++    "androidSleepAfterTrackDesc": "When on, playback pauses when the current song finishes naturally and the queue stops (one-shot; not while single-track repeat is on).",
++    "androidBackupExport": "Export settings backup",
++    "androidBackupExportDesc": "Saves display, playback, lyrics, source and other settings in one JSON file under Downloads/Folia; sign-ins, the local library and saved videos are not included.",
++    "androidBackupExportBtn": "Export backup",
++    "androidBackupExported": "Exported {{count}} settings: {{name}}",
++    "androidBackupExportFailed": "Export failed; please try again",
++    "androidBackupImport": "Restore settings backup",
++    "androidBackupImportDesc": "Pick a previously exported JSON backup to restore settings; the page reloads afterwards. Sign-ins, the local library and videos are not restored.",
++    "androidBackupImportBtn": "Choose backup file",
++    "androidBackupImported": "Restored {{count}} settings; reloading…",
++    "androidBackupImportFailed": "Could not read the backup file; please try again",
++    "androidBackupInvalid": "This is not a valid Folia-mobile settings backup",
      "queueAppendLabel": "Append to end",
      "queueNextLabel": "Append to next",
      "newVersionFound": "New version found v{{version}}",
 diff --git a/src/i18n/locales/in.ts b/src/i18n/locales/in.ts
-index 2b8c418e..bacca9b3 100644
+index 2b8c418e..c11bb8e2 100644
 --- a/src/i18n/locales/in.ts
 +++ b/src/i18n/locales/in.ts
-@@ -2671,6 +2671,37 @@ export default {
+@@ -776,6 +776,7 @@ export default {
+     "sleepTimerOn": "Timer tidur diaktifkan",
+     "sleepTimerOff": "Timer tidur dibatalkan",
+     "sleepTimerPlaybackPaused": "Timer tidur selesai; pemutaran dijeda",
++    "sleepAfterTrackPaused": "The current song finished, playback is paused",
+     "taskbarHidden": "Ikon jendela utama di taskbar disembunyikan",
+     "taskbarRestored": "Ikon jendela utama di taskbar dipulihkan",
+     "openPlayerOnLaunch": "Langsung buka tampilan pemutaran saat dibuka",
+@@ -2671,6 +2672,37 @@ export default {
      "qqGroupNumberCopied": "Nomor grup disalin",
      "releaseNotes": "Yang baru",
      "releaseNotesDescription": "Lihat perubahan pada versi ini",
@@ -2147,7 +2340,7 @@ index 2b8c418e..bacca9b3 100644
      "majorUpdateLabel": "{{codename}} Update · Pembaruan besar",
      "servicePackLabel": "{{codename}} Update SP{{servicePack}} · Pembaruan besar",
      "ponder": "Ponder Bantuan",
-@@ -4732,6 +4763,19 @@ export default {
+@@ -4732,6 +4764,19 @@ export default {
      "videoLayerPickFile": "Pilih video",
      "videoLayerRegrant": "Izinkan akses lagi",
      "videoLayerClearFile": "Hapus video lokal",
@@ -2167,7 +2360,7 @@ index 2b8c418e..bacca9b3 100644
      "videoLayerPickFailed": "Tidak dapat membuka video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dipakai saat tidak ada video lokal yang dipilih.",
-@@ -4759,6 +4803,20 @@ export default {
+@@ -4759,6 +4804,40 @@ export default {
      "neteaseScrobbleSignInHint": "Masuk ke NetEase Cloud Music untuk memakai ini.",
      "queueDefaultBehavior": "Posisi default saat menambahkan ke antrean",
      "settingsHeadingPlaybackBehavior": "Perilaku pemutaran",
@@ -2185,14 +2378,42 @@ index 2b8c418e..bacca9b3 100644
 +    "androidPlaybackSpeedDesc": "0.5×–2×, kept across songs; the pitch stays the same.",
 +    "androidStatusOverlay": "Show time and battery",
 +    "androidStatusOverlayDesc": "Show the clock and battery level in the bottom-right corner while in immersive full screen.",
++    "settingsHeadingAndroidBackup": "Backup & restore",
++    "androidMediaVolume": "Media volume",
++    "androidMediaVolumeDesc": "Adjust the system media volume (kept in sync with the volume keys).",
++    "androidMediaVolumeUnavailable": "Volume unavailable",
++    "androidVolumeKeySkip": "Volume keys skip tracks",
++    "androidVolumeKeySkipDesc": "When on, volume up goes to the next track and volume down to the previous one; use the Media volume slider above to change the volume.",
++    "androidSleepTimerPresets": "Common durations",
++    "androidSleepAfterTrack": "Pause after this track",
++    "androidSleepAfterTrackDesc": "When on, playback pauses when the current song finishes naturally and the queue stops (one-shot; not while single-track repeat is on).",
++    "androidBackupExport": "Export settings backup",
++    "androidBackupExportDesc": "Saves display, playback, lyrics, source and other settings in one JSON file under Downloads/Folia; sign-ins, the local library and saved videos are not included.",
++    "androidBackupExportBtn": "Export backup",
++    "androidBackupExported": "Exported {{count}} settings: {{name}}",
++    "androidBackupExportFailed": "Export failed; please try again",
++    "androidBackupImport": "Restore settings backup",
++    "androidBackupImportDesc": "Pick a previously exported JSON backup to restore settings; the page reloads afterwards. Sign-ins, the local library and videos are not restored.",
++    "androidBackupImportBtn": "Choose backup file",
++    "androidBackupImported": "Restored {{count}} settings; reloading…",
++    "androidBackupImportFailed": "Could not read the backup file; please try again",
++    "androidBackupInvalid": "This is not a valid Folia-mobile settings backup",
      "queueAppendLabel": "Tambahkan ke akhir",
      "queueNextLabel": "Tambahkan ke berikutnya",
      "newVersionFound": "Versi baru ditemukan v{{version}}",
 diff --git a/src/i18n/locales/vi.ts b/src/i18n/locales/vi.ts
-index 820e7a17..37ad2420 100644
+index 820e7a17..3a036d08 100644
 --- a/src/i18n/locales/vi.ts
 +++ b/src/i18n/locales/vi.ts
-@@ -2671,6 +2671,37 @@ export default {
+@@ -776,6 +776,7 @@ export default {
+     "sleepTimerOn": "Đã bật hẹn giờ tắt",
+     "sleepTimerOff": "Đã hủy hẹn giờ tắt",
+     "sleepTimerPlaybackPaused": "Hết giờ hẹn; đã tạm dừng phát",
++    "sleepAfterTrackPaused": "The current song finished, playback is paused",
+     "taskbarHidden": "Đã ẩn biểu tượng trên thanh tác vụ",
+     "taskbarRestored": "Đã khôi phục biểu tượng trên thanh tác vụ",
+     "openPlayerOnLaunch": "Mở trực tiếp giao diện phát khi khởi động",
+@@ -2671,6 +2672,37 @@ export default {
      "qqGroupNumberCopied": "Đã sao chép số nhóm",
      "releaseNotes": "Có gì mới",
      "releaseNotesDescription": "Xem các thay đổi trong phiên bản này",
@@ -2230,7 +2451,7 @@ index 820e7a17..37ad2420 100644
      "majorUpdateLabel": "Cập nhật {{codename}} · Bản cập nhật lớn",
      "servicePackLabel": "Cập nhật {{codename}} SP{{servicePack}} · Bản cập nhật lớn",
      "ponder": "Trợ giúp Khám phá",
-@@ -4732,6 +4763,19 @@ export default {
+@@ -4732,6 +4764,19 @@ export default {
      "videoLayerPickFile": "Chọn video",
      "videoLayerRegrant": "Cấp lại quyền truy cập",
      "videoLayerClearFile": "Xóa video nội bộ",
@@ -2250,7 +2471,7 @@ index 820e7a17..37ad2420 100644
      "videoLayerPickFailed": "Không thể mở video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dùng khi chưa chọn video nội bộ.",
-@@ -4759,6 +4803,20 @@ export default {
+@@ -4759,6 +4804,40 @@ export default {
      "neteaseScrobbleSignInHint": "Đăng nhập NetEase Cloud Music để sử dụng.",
      "queueDefaultBehavior": "Vị trí mặc định khi thêm vào hàng đợi",
      "settingsHeadingPlaybackBehavior": "Hành vi phát lại",
@@ -2268,14 +2489,42 @@ index 820e7a17..37ad2420 100644
 +    "androidPlaybackSpeedDesc": "0.5×–2×, kept across songs; the pitch stays the same.",
 +    "androidStatusOverlay": "Show time and battery",
 +    "androidStatusOverlayDesc": "Show the clock and battery level in the bottom-right corner while in immersive full screen.",
++    "settingsHeadingAndroidBackup": "Backup & restore",
++    "androidMediaVolume": "Media volume",
++    "androidMediaVolumeDesc": "Adjust the system media volume (kept in sync with the volume keys).",
++    "androidMediaVolumeUnavailable": "Volume unavailable",
++    "androidVolumeKeySkip": "Volume keys skip tracks",
++    "androidVolumeKeySkipDesc": "When on, volume up goes to the next track and volume down to the previous one; use the Media volume slider above to change the volume.",
++    "androidSleepTimerPresets": "Common durations",
++    "androidSleepAfterTrack": "Pause after this track",
++    "androidSleepAfterTrackDesc": "When on, playback pauses when the current song finishes naturally and the queue stops (one-shot; not while single-track repeat is on).",
++    "androidBackupExport": "Export settings backup",
++    "androidBackupExportDesc": "Saves display, playback, lyrics, source and other settings in one JSON file under Downloads/Folia; sign-ins, the local library and saved videos are not included.",
++    "androidBackupExportBtn": "Export backup",
++    "androidBackupExported": "Exported {{count}} settings: {{name}}",
++    "androidBackupExportFailed": "Export failed; please try again",
++    "androidBackupImport": "Restore settings backup",
++    "androidBackupImportDesc": "Pick a previously exported JSON backup to restore settings; the page reloads afterwards. Sign-ins, the local library and videos are not restored.",
++    "androidBackupImportBtn": "Choose backup file",
++    "androidBackupImported": "Restored {{count}} settings; reloading…",
++    "androidBackupImportFailed": "Could not read the backup file; please try again",
++    "androidBackupInvalid": "This is not a valid Folia-mobile settings backup",
      "queueAppendLabel": "Thêm vào cuối",
      "queueNextLabel": "Phát kế tiếp",
      "newVersionFound": "Phát hiện phiên bản mới v{{version}}",
 diff --git a/src/i18n/locales/zh-CN.ts b/src/i18n/locales/zh-CN.ts
-index ed719072..676e1276 100644
+index ed719072..8420da85 100644
 --- a/src/i18n/locales/zh-CN.ts
 +++ b/src/i18n/locales/zh-CN.ts
-@@ -2671,6 +2671,37 @@ export default {
+@@ -776,6 +776,7 @@ export default {
+     "sleepTimerOn": "定时关闭已开启",
+     "sleepTimerOff": "定时关闭已取消",
+     "sleepTimerPlaybackPaused": "睡眠定时已结束，播放已暂停",
++    "sleepAfterTrackPaused": "已播完当前歌曲，播放已暂停",
+     "taskbarHidden": "主窗口任务栏图标已隐藏",
+     "taskbarRestored": "主窗口任务栏图标已恢复",
+     "openPlayerOnLaunch": "启动后将直接进入播放界面",
+@@ -2671,6 +2672,37 @@ export default {
      "qqGroupNumberCopied": "群号已复制",
      "releaseNotes": "版本更新",
      "releaseNotesDescription": "查看这个版本带来的变化",
@@ -2313,7 +2562,7 @@ index ed719072..676e1276 100644
      "majorUpdateLabel": "{{codename}} Update · 重大更新",
      "servicePackLabel": "{{codename}} Update SP{{servicePack}} · 重大更新",
      "ponder": "思索帮助页",
-@@ -4733,6 +4764,19 @@ export default {
+@@ -4733,6 +4765,19 @@ export default {
      "videoLayerPickFile": "选择视频",
      "videoLayerRegrant": "重新授权访问",
      "videoLayerClearFile": "清除本地视频",
@@ -2333,7 +2582,7 @@ index ed719072..676e1276 100644
      "videoLayerPickFailed": "无法打开该视频",
      "videoLayerUrl": "视频 URL",
      "videoLayerUrlDesc": "未选择本地视频时使用。",
-@@ -4760,6 +4804,20 @@ export default {
+@@ -4760,6 +4805,40 @@ export default {
      "neteaseScrobbleSignInHint": "需要先登录网易云音乐账号。",
      "queueDefaultBehavior": "加入队列的默认位置",
      "settingsHeadingPlaybackBehavior": "播放行为",
@@ -2351,6 +2600,26 @@ index ed719072..676e1276 100644
 +    "androidPlaybackSpeedDesc": "0.5×–2×，切换歌曲后保持；改变速度会保持音调不变。",
 +    "androidStatusOverlay": "显示时间与电量",
 +    "androidStatusOverlayDesc": "在屏幕右下角显示当前时间与电量，方便沉浸全屏时查看。",
++    "settingsHeadingAndroidBackup": "备份与恢复",
++    "androidMediaVolume": "媒体音量",
++    "androidMediaVolumeDesc": "调节系统媒体音量（与音量键同步）。",
++    "androidMediaVolumeUnavailable": "无法读取当前音量",
++    "androidVolumeKeySkip": "音量键切歌",
++    "androidVolumeKeySkipDesc": "开启后，音量加键切到下一首、音量减键切回上一首；调节音量请用上方「媒体音量」滑块。",
++    "androidSleepTimerPresets": "常用时长",
++    "androidSleepAfterTrack": "播完当前歌曲后暂停",
++    "androidSleepAfterTrackDesc": "开启后，当前歌曲自然播完后自动暂停并停止续播（一次性；单曲循环时不生效）。",
++    "androidBackupExport": "导出设置备份",
++    "androidBackupExportDesc": "把显示、播放、歌词、音源等设置保存在一个 JSON 文件里（下载/Folia）；不含账号登录状态、本地曲库与已保存的视频。",
++    "androidBackupExportBtn": "导出备份",
++    "androidBackupExported": "已导出 {{count}} 项设置：{{name}}",
++    "androidBackupExportFailed": "导出失败，请重试",
++    "androidBackupImport": "恢复设置备份",
++    "androidBackupImportDesc": "选择之前导出的 JSON 备份恢复设置，完成后页面会自动刷新；不会恢复登录状态、本地曲库与视频文件。",
++    "androidBackupImportBtn": "选择备份文件",
++    "androidBackupImported": "已恢复 {{count}} 项设置，正在刷新…",
++    "androidBackupImportFailed": "读取备份失败，请重试",
++    "androidBackupInvalid": "这不是有效的 Folia-mobile 设置备份文件",
      "queueAppendLabel": "追加到末尾",
      "queueNextLabel": "追加到下一首",
      "newVersionFound": "发现新版本 v{{version}}",
@@ -2904,6 +3173,184 @@ index 6fa032a8..5ce7478c 100644
                  // 卡片封面右上角悬浮的「收藏到歌单」（应用的歌单选择器，含「我喜欢」）。
                  'save-to-playlist',
                  'filter',
+diff --git a/src/services/androidSettingsBackup.ts b/src/services/androidSettingsBackup.ts
+new file mode 100644
+index 00000000..fee3037f
+--- /dev/null
++++ b/src/services/androidSettingsBackup.ts
+@@ -0,0 +1,172 @@
++// src/services/androidSettingsBackup.ts
++// Folia Android: export the app's settings as one small JSON file (Downloads/Folia through the
++// shim's download bridge) and restore them from such a file, on this phone or a new one.
++//
++// Included: every localStorage entry that looks like a setting (desktop/WebView theme, playback,
++// lyrics, visualizer, source choices, the Android switch flags kept under __pref_*) plus the
++// native SharedPreferences (`folia_native`). Left out on purpose: sign-ins, cookies and tokens
++// (their keys are filtered), very large values (embedded fonts and similar), and everything kept
++// in IndexedDB — the local music library, covers, saved videos and cached lyrics are not part of
++// the backup.
++
++export const ANDROID_BACKUP_FORMAT = 'folia-mobile-settings';
++export const ANDROID_BACKUP_VERSION = 1;
++export const ANDROID_BACKUP_APP = 'Folia-mobile';
++
++/** Keys that carry platform sign-ins or other credentials: never written into a backup file. */
++const SENSITIVE_KEY = /(token|cookie|session|login|passwd|password|pass_|auth|credential|secret|account|captcha|refresh)/i;
++
++/** Values longer than this (embedded fonts, big blobs as data URLs) are not setting-sized. */
++const MAX_VALUE_LENGTH = 120_000;
++
++export type AndroidSettingsBackup = {
++    format: typeof ANDROID_BACKUP_FORMAT;
++    version: typeof ANDROID_BACKUP_VERSION;
++    app: string;
++    exportedAt: string;
++    web: Record<string, string>;
++    android: Record<string, string>;
++};
++
++type AndroidBackupBridge = {
++    getAllPrefs?: () => string;
++    setPref?: (key: string, value: string) => void;
++};
++
++const androidBridge = (): AndroidBackupBridge | undefined => {
++    if (typeof window === 'undefined') return undefined;
++    return (window as unknown as { FoliaAndroid?: AndroidBackupBridge }).FoliaAndroid;
++};
++
++const isBackupableWebEntry = (key: string, value: string): boolean => (
++    Boolean(key)
++    && !SENSITIVE_KEY.test(key)
++    && typeof value === 'string'
++    && value.length <= MAX_VALUE_LENGTH
++);
++
++const isBackupableAndroidEntry = (key: string, value: string): boolean => (
++    Boolean(key)
++    && !SENSITIVE_KEY.test(key)
++    && typeof value === 'string'
++    && value.length <= MAX_VALUE_LENGTH
++);
++
++/** The native SharedPreferences as a plain object ({} when the bridge or the call is unavailable). */
++export const readAndroidPrefsForBackup = (): Record<string, string> => {
++    try {
++        const raw = androidBridge()?.getAllPrefs?.();
++        const parsed = raw ? JSON.parse(raw) : null;
++        if (!parsed || typeof parsed !== 'object') return {};
++        const result: Record<string, string> = {};
++        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
++            if (typeof value === 'string' && isBackupableAndroidEntry(key, value)) result[key] = value;
++        }
++        return result;
++    } catch {
++        return {};
++    }
++};
++
++/** Collects the current settings. Web entries come from localStorage; native ones from the bridge. */
++export const collectAndroidSettingsBackup = (): AndroidSettingsBackup => {
++    const web: Record<string, string> = {};
++    try {
++        for (let index = 0; index < localStorage.length; index += 1) {
++            const key = localStorage.key(index);
++            if (!key) continue;
++            const value = localStorage.getItem(key);
++            if (value !== null && isBackupableWebEntry(key, value)) web[key] = value;
++        }
++    } catch {
++        /* localStorage may be unavailable */
++    }
++    return {
++        format: ANDROID_BACKUP_FORMAT,
++        version: ANDROID_BACKUP_VERSION,
++        app: ANDROID_BACKUP_APP,
++        exportedAt: new Date().toISOString(),
++        web,
++        android: readAndroidPrefsForBackup(),
++    };
++};
++
++/** `20261227-101530` in local time, for the file name. */
++const fileStamp = (date: Date): string => {
++    const pad = (n: number) => String(n).padStart(2, '0');
++    return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
++};
++
++/** Saves the collected backup as `folia-mobile-settings-<stamp>.json` through a download link. */
++export const exportAndroidSettingsBackup = (): { backup: AndroidSettingsBackup; fileName: string; json: string } => {
++    const backup = collectAndroidSettingsBackup();
++    const json = JSON.stringify(backup, null, 2);
++    const fileName = `folia-mobile-settings-${fileStamp(new Date())}.json`;
++    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
++    try {
++        const link = document.createElement('a');
++        link.href = url;
++        link.download = fileName;
++        link.style.display = 'none';
++        document.body.appendChild(link);
++        link.click();
++        window.setTimeout(() => {
++            try {
++                link.remove();
++                URL.revokeObjectURL(url);
++            } catch { /* ignore */ }
++        }, 1500);
++    } catch (error) {
++        URL.revokeObjectURL(url);
++        throw error;
++    }
++    return { backup, fileName, json };
++};
++
++export type AndroidBackupRestoreResult =
++    | { ok: true; web: number; android: number }
++    | { ok: false; reason: 'parse' | 'format' | 'empty' };
++
++/** Parses a backup file's text; null when it is not a usable Folia-mobile settings backup. */
++export const parseAndroidSettingsBackup = (text: string): AndroidSettingsBackup | null => {
++    try {
++        const parsed = JSON.parse(text) as Partial<AndroidSettingsBackup> | null;
++        if (!parsed || typeof parsed !== 'object') return null;
++        if (parsed.format !== ANDROID_BACKUP_FORMAT || parsed.version !== ANDROID_BACKUP_VERSION) return null;
++        if (!parsed.web || typeof parsed.web !== 'object') return null;
++        return parsed as AndroidSettingsBackup;
++    } catch {
++        return null;
++    }
++};
++
++/**
++ * Applies a backup's entries to localStorage and (through setPref) to the native preferences.
++ * The caller reloads the page afterwards so every store reads the restored settings.
++ */
++export const importAndroidSettingsBackup = (text: string): AndroidBackupRestoreResult => {
++    const backup = parseAndroidSettingsBackup(text);
++    if (!backup) return { ok: false, reason: 'format' };
++    let webCount = 0;
++    let androidCount = 0;
++    try {
++        for (const [key, value] of Object.entries(backup.web)) {
++            if (typeof value !== 'string' || !isBackupableWebEntry(key, value)) continue;
++            localStorage.setItem(key, value);
++            webCount += 1;
++        }
++    } catch {
++        return { ok: false, reason: 'parse' };
++    }
++    const bridge = androidBridge();
++    const android = backup.android && typeof backup.android === 'object' ? backup.android : {};
++    for (const [key, value] of Object.entries(android)) {
++        if (typeof value !== 'string' || !isBackupableAndroidEntry(key, value)) continue;
++        try {
++            bridge?.setPref?.(key, value);
++            androidCount += 1;
++        } catch { /* skip one bad pref */ }
++    }
++    if (webCount === 0 && androidCount === 0) return { ok: false, reason: 'empty' };
++    return { ok: true, web: webCount, android: androidCount };
++};
 diff --git a/src/services/appDatabase.ts b/src/services/appDatabase.ts
 index 9ec22df1..c877a329 100644
 --- a/src/services/appDatabase.ts
@@ -3101,6 +3548,65 @@ index 00000000..5263610b
 +        set({ playbackSpeed: next });
 +    },
 +}));
+diff --git a/src/stores/useSleepTimerStore.ts b/src/stores/useSleepTimerStore.ts
+index 9b21cd66..5866888b 100644
+--- a/src/stores/useSleepTimerStore.ts
++++ b/src/stores/useSleepTimerStore.ts
+@@ -25,15 +25,29 @@ const readStoredSleepTimerHours = () => readStoredSleepTimerPart(SLEEP_TIMER_HOU
+ 
+ const readStoredSleepTimerMinutes = () => readStoredSleepTimerPart(SLEEP_TIMER_MINUTES_STORAGE_KEY, 59);
+ 
++export const SLEEP_TIMER_AFTER_TRACK_STORAGE_KEY = 'sleep_timer_after_track';
++
++const readStoredSleepTimerAfterTrack = (): boolean => {
++    if (typeof window === 'undefined') return false;
++    try {
++        return localStorage.getItem(SLEEP_TIMER_AFTER_TRACK_STORAGE_KEY) === '1';
++    } catch {
++        return false;
++    }
++};
++
+ export type SleepTimerState = {
+     sleepTimerEnabled: boolean;
+     sleepTimerHours: number;
+     sleepTimerMinutes: number;
+     sleepTimerDeadlineMs: number | null;
+     sleepTimerActivationId: number;
++    /** One-shot: pause when the current song finishes naturally instead of starting the next. */
++    sleepTimerAfterTrack: boolean;
+     handleToggleSleepTimer: (enable: boolean) => void;
+     handleSetSleepTimerHours: (hours: number) => void;
+     handleSetSleepTimerMinutes: (minutes: number) => void;
++    handleSetSleepTimerAfterTrack: (enable: boolean) => void;
+ };
+ 
+ export const useSleepTimerStore = create<SleepTimerState>((set, get) => ({
+@@ -43,6 +57,7 @@ export const useSleepTimerStore = create<SleepTimerState>((set, get) => ({
+     sleepTimerMinutes: readStoredSleepTimerMinutes(),
+     sleepTimerDeadlineMs: null,
+     sleepTimerActivationId: 0,
++    sleepTimerAfterTrack: readStoredSleepTimerAfterTrack(),
+     handleToggleSleepTimer: (enable) => {
+         if (enable && get().sleepTimerHours === 0 && get().sleepTimerMinutes === 0) {
+             setStatusMessage({
+@@ -89,6 +104,16 @@ export const useSleepTimerStore = create<SleepTimerState>((set, get) => ({
+                 : state.sleepTimerEnabled,
+         }));
+     },
++    handleSetSleepTimerAfterTrack: (enable) => {
++        if (typeof window !== 'undefined') {
++            try {
++                localStorage.setItem(SLEEP_TIMER_AFTER_TRACK_STORAGE_KEY, enable ? '1' : '0');
++            } catch {
++                /* storage may be unavailable */
++            }
++        }
++        set({ sleepTimerAfterTrack: enable });
++    },
+ }));
+ 
+ /**
 diff --git a/src/stores/useVideoLayerSettingsStore.ts b/src/stores/useVideoLayerSettingsStore.ts
 index 75402ba7..23f218f1 100644
 --- a/src/stores/useVideoLayerSettingsStore.ts

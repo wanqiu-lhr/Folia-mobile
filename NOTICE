@@ -20,7 +20,7 @@ NetEase Cloud Music web source module (folium-netease)
 
 Modifications
 -------------
-Folia's web build is modified; the complete diff (54 files) is in
+Folia's web build is modified; the complete diff (56 files) is in
 patches/folia-0.8.4-android.patch and summarised in docs/CHANGES.md.
 folium-netease is modified by 3 lines (same-origin API self-check exception),
 see patches/folium-netease-1.0.0-selfcheck.patch.

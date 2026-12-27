@@ -10,6 +10,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -40,13 +41,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Map;
 import java.nio.charset.StandardCharsets;
 
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FoliaMain";
-    public static final String VERSION = "0.8.4-android.25";
+    public static final String VERSION = "0.8.4-android.26";
 
     private WebView webView;
     private AppServer server;
@@ -369,16 +371,39 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
-    @Override
-    public void onBackPressed() {
+    private static final String ESCAPE_KEY_JS = "(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true}));}catch(e){}})();";
+    /** 1 while any dialog, sheet or the settings window is on screen. */
+    private static final String OVERLAY_OPEN_JS = "(function(){try{return document.querySelector('.st-window,[role=\"dialog\"],[aria-modal=\"true\"]')?1:0}catch(e){return 0}})()";
+
+    /** Second press of the back key within 1.5 s leaves the app; the first one only says so. */
+    private void handleBackExit() {
         long now = System.currentTimeMillis();
-        evalJs("(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,which:27,bubbles:true}));}catch(e){}})();");
+        evalJs(ESCAPE_KEY_JS);
         if (now - lastBackAt < 1500) {
             super.onBackPressed();
         } else {
             lastBackAt = now;
             Toast.makeText(this, "再按一次退出", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Folia-mobile: an open dialog, sheet or the settings window gets the back press first —
+        // Escape closes it and the app stays put (no "press again to exit" hint yet). With nothing
+        // open, the double-back exit runs as before.
+        final WebView view = webView;
+        if (view == null) {
+            handleBackExit();
+            return;
+        }
+        view.evaluateJavascript(OVERLAY_OPEN_JS, value -> {
+            if ("1".equals(value)) {
+                evalJs(ESCAPE_KEY_JS);
+            } else {
+                handleBackExit();
+            }
+        });
     }
 
     // ------------------------------------------------------------------ JS bridge
@@ -442,6 +467,52 @@ public class MainActivity extends Activity {
                     activity.evalJs("window.dispatchEvent(new CustomEvent('folia-pref',{detail:{key:'status_overlay',value:'" + flag + "'}}));");
                 }
             } catch (Exception ignored) {}
+        }
+
+        /** The native preferences ("folia_native") as a JSON object, for the settings backup export. */
+        @JavascriptInterface
+        public String getAllPrefs() {
+            try {
+                Map<String, ?> all = activity.getSharedPreferences("folia_native", android.content.Context.MODE_PRIVATE).getAll();
+                JSONObject o = new JSONObject();
+                for (Map.Entry<String, ?> entry : all.entrySet()) {
+                    Object value = entry.getValue();
+                    if (value != null) o.put(entry.getKey(), String.valueOf(value));
+                }
+                return o.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** System media volume in percent (0-100), or -1 when it cannot be read. */
+        @JavascriptInterface
+        public int getMediaVolume() {
+            try {
+                AudioManager am = (AudioManager) activity.getSystemService(AUDIO_SERVICE);
+                if (am == null) return -1;
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                int current = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                return max > 0 ? Math.round(current * 100f / max) : -1;
+            } catch (Exception e) {
+                return -1;
+            }
+        }
+
+        /** Sets the system media volume from a percentage (0-100). */
+        @JavascriptInterface
+        public void setMediaVolume(final int percent) {
+            runOnUiThread(() -> {
+                try {
+                    AudioManager am = (AudioManager) activity.getSystemService(AUDIO_SERVICE);
+                    if (am == null) return;
+                    int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    if (max <= 0) return;
+                    int clamped = Math.max(0, Math.min(100, percent));
+                    int index = Math.max(0, Math.min(max, Math.round(max * clamped / 100f)));
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0);
+                } catch (Exception ignored) {}
+            });
         }
 
         /** Battery charge in percent (0-100), or -1 when it cannot be read. Sticky broadcast, no receiver kept. */
@@ -564,8 +635,28 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** A boolean preference of the app's SharedPreferences; the fallback applies while it is unset. */
+    private boolean isPrefOn(String key, boolean fallback) {
+        try {
+            String value = getSharedPreferences("folia_native", MODE_PRIVATE).getString(key, "");
+            return value.isEmpty() ? fallback : "1".equals(value);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        // Folia-mobile: optional volume-key track skipping (pref "volume_key_skip", off by default).
+        // While it is on the volume keys no longer change the volume; the in-app Media volume
+        // slider (bridge getMediaVolume/setMediaVolume) still does.
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && isPrefOn("volume_key_skip", false)) {
+            boolean next = keyCode == KeyEvent.KEYCODE_VOLUME_UP;
+            evalJs("window.__foliaNative && window.__foliaNative.onMediaAction('" + (next ? "next" : "prev") + "');");
+            Toast.makeText(this, next ? "下一首" : "上一首", Toast.LENGTH_SHORT).show();
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE
                 || keyCode == KeyEvent.KEYCODE_MEDIA_NEXT || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS
                 || keyCode == KeyEvent.KEYCODE_HEADSETHOOK) {
