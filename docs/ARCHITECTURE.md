@@ -30,7 +30,7 @@
 │      │      └── 自定义动作「桌面歌词 / 关闭桌面歌词」（供胶囊等列出会话自定义动作的媒体面板）      │
 │      ├── MediaStyle 通知（封面、上一首/播放暂停/下一首、桌面歌词）                              │
 │      │      └── 被 Honor 灵动胶囊 / vivo 原子岛 / OPPO 流体云 / 小米超级岛 等读取              │
-│      └── LyricsOverlayWindow（桌面歌词悬浮窗：19 种歌词样式、颜色、字号、下一句、拖动记忆位置）  │
+│      └── LyricsOverlayWindow（桌面歌词悬浮窗：19 种歌词样式、颜色、字号、下一句、透明度、锁定点击穿透、点按播放/暂停、拖动记忆位置）│
 │                                                                                            │
 │  assets/native/shim.js  （由 AppServer 注入 index.html 的 <head>）                          │
 │      ├── showDirectoryPicker  → /__fs/* 只读目录句柄                                        │
@@ -82,18 +82,21 @@
 - 通知：`MediaStyle.setMediaSession(token)`、`setLargeIcon(封面)`、`showActionsInCompactView(0,1,2)`、`setOnlyAlertOnce`、低重要性静音渠道 `folia_playback_v2`、`FOREGROUND_SERVICE_IMMEDIATE`（API 31+）。
 
 ### 桌面歌词 / 手机专属功能
-- **桌面歌词悬浮窗**（`LyricsOverlayWindow.java`，由 `PlaybackService` 持有）：`TYPE_APPLICATION_OVERLAY` + `WRAP_CONTENT` 的纵向 `LinearLayout`，当前句（`TextView` 跑马灯）+ 下一句（0.68×，`lyrics_overlay_next` 控制显隐）；拖动时更新 `WindowManager.LayoutParams` 并写入 `lyrics_overlay_x/y`；`resetPosition()` 清掉位置回默认。
+- **桌面歌词悬浮窗**（`LyricsOverlayWindow.java`，由 `PlaybackService` 持有）：`TYPE_APPLICATION_OVERLAY` + `WRAP_CONTENT` 的纵向 `LinearLayout`，当前句（`TextView` 跑马灯）+ 下一句（0.68×，`lyrics_overlay_next` 控制显隐）；拖动时更新 `WindowManager.LayoutParams` 并写入 `lyrics_overlay_x/y`；`resetPosition()` 清掉位置回默认。`applyLockState()` 按 `lyrics_overlay_locked` 加减 `FLAG_NOT_TOUCHABLE`（锁定后点击穿透、不能拖动或点按）；`applyStyle()` 按 `lyrics_overlay_opacity`（50/70/85/100）设置 `root.setAlpha`；触摸监听区分拖动（> 6dp）与点按（≤350ms 且未移动），点按在 `lyrics_overlay_tap_play` 开启时经 `onTap` → `PlaybackService.onLyricsOverlayTap()` 切换播放 / 暂停并与页面同步。
 - **样式**：`lyrics_overlay_style` JSON `{font, color, size}`；`font` 是播放器 19 个歌词样式 id（tune…diorama、still 等，旧值 sans/light/heavy/serif/mono 映射），`applyStyle()` 为每个样式设定字体族 / 粗斜体 / 字距 / 字宽 / 字号倍率 / 光晕 / 底色·圆角·描边·内边距；`color` 5 档，`size` 4 档。
 - **歌词推送**：网页 `useAndroidLyricsBridge` 按播放时钟用二分查找当前/下一句非空歌词，经 `FoliaAndroid.updateLyrics(json)` → `PlaybackService.updateLyricsOverlay` 更新悬浮窗（并在 `capsule_lyrics` 开启时刷新通知 / 会话）；页面滚动等状态经 `window.__foliaLyricPublish` 调试。
 - **开关入口**：播放器面板「歌词」页签顶部 `SourceTab` 的「桌面歌词」开关（`useLyricsOverlayEnabled`，经 `folia-pref` 与设置页、通知、胶囊同步）；设置 → 播放控制 →「桌面歌词」分组提供同样开关 + 样式 / 颜色 / 字号 / 下一句 / 重置位置 / 复制当前歌词。无权限时 `setLyricsOverlay(true)` 打开 `ACTION_MANAGE_OVERLAY_PERMISSION` 并置 `pendingOverlayEnable`，`onResume` 授权后自动开启。
-- **其他手机开关**（均存 SharedPreferences `folia_native`，设置页经 `androidPref/setAndroidPref` 读写）：`auto_pause_unplug`（`ACTION_AUDIO_BECOMING_NOISY` 广播暂停）、`shake_skip`（加速度传感器线性加速度 > 12 m/s²，冷却 1.2s）、`status_overlay`（shim 右下角时间+电量胶囊）、`volume_key_skip`（`onKeyDown` 拦截音量键切歌）、`keep_screen_on`（播放时 `FLAG_KEEP_SCREEN_ON`，`setPlaying`/`setPref` 重算）、`capsule_lyrics`、`player_gestures`（手势钩子在 touchstart 读 pref）、`login_prompt_done`。
-- **JS 桥新增方法**（`MainActivity.NativeBridge`）：`getPref/setPref/getAllPrefs`（备份导出）、`getMediaVolume/setMediaVolume`、`hasLyricsOverlayPermission/isLyricsOverlayEnabled/setLyricsOverlay/setLyricsOverlayStyle/updateLyrics/resetLyricsOverlayPosition`、`copyText`（剪贴板）、`getBattery`、`updateMediaSession/setPlaying/getMediaSessionState/testMediaSession`、`saveDownload`、`toast`、`openExternal`、`exitApp`。
+- **其他手机开关**（均存 SharedPreferences `folia_native`，设置页经 `androidPref/setAndroidPref` 读写）：`auto_pause_unplug`（`ACTION_AUDIO_BECOMING_NOISY` 广播暂停）、`shake_skip`（加速度传感器线性加速度 > 12 m/s²，冷却 1.2s）、`status_overlay`（shim 右下角时间+电量胶囊）、`volume_key_skip`（`onKeyDown` 拦截音量键切歌）、`keep_screen_on`（播放时 `FLAG_KEEP_SCREEN_ON`，`setPlaying`/`setPref` 重算）、`capsule_lyrics`、`player_gestures`（手势钩子在 touchstart 读 pref；垂直拖动左半屏亮度 / 右半屏音量）、`haptic_feedback`（触感反馈，默认开）、`lyrics_overlay_locked` / `lyrics_overlay_opacity` / `lyrics_overlay_tap_play`（桌面歌词锁定 / 透明度 / 点按播放）、`onboarding_tour_done`（新手指引已看过）、`login_prompt_done`。
+- **JS 桥新增方法**（`MainActivity.NativeBridge`）：`getPref/setPref/getAllPrefs`（备份导出）、`getMediaVolume/setMediaVolume`、`getBrightness/setBrightness`（当前窗口亮度）、`vibrate(ms)`（`VibrationEffect.createOneShot` 1–60ms）、`isIgnoringBatteryOptimizations/requestIgnoreBatteryOptimizations`（后台保活）、`hasLyricsOverlayPermission/isLyricsOverlayEnabled/setLyricsOverlay/setLyricsOverlayStyle/updateLyrics/resetLyricsOverlayPosition`、`copyText`（剪贴板）、`getBattery`、`updateMediaSession/setPlaying/getMediaSessionState/testMediaSession`、`saveDownload`、`toast`、`openExternal`、`exitApp`。
+- **网页侧新增模块（1.0.1 / 1.0.2）**：`src/components/onboarding/*` + `src/stores/useOnboardingTourStore.ts`（14 步聚光新手指引，`OnboardingTourHost` 挂载在 `App.tsx`，首启自动弹出，设置 → 通用「新手指引」重播，完成写 `onboarding_tour_done`）；`src/hooks/useGlobalTouchFeedback.ts`（全局触感反馈 + WAAPI 按压缩放，`touchFeedback.css` 仅保留 `:active` 回退）；`src/hooks/useAndroidPlayerGestures.ts`（双击 / 左右滑 / 左右半屏垂直亮度音量手势 + 玻璃胶囊 OSD）；`useAndroidLyricsOverlay.ts`（桌面歌词开关 / 样式 / 透明度 / 锁定 / 点按播放的 Android 偏好同步）。
 - **返回键**：`onBackPressed` 先通过 `evaluateJavascript` 查 `.st-window,[role="dialog"],[aria-modal="true"]`，有则派发 Escape（在 `document` 上派发并冒泡，Sheet 在 document 监听并 stopPropagation，设置窗口在 window 监听），否则 1.5s 内双击退出。
 
 ### 存储与权限
 - `MANAGE_EXTERNAL_STORAGE`：本地曲库只读扫描共享存储（首次「添加文件夹」时引导授权）。
 - `POST_NOTIFICATIONS`（Android 13+）：首次播放时请求，供播放通知/胶囊使用。
 - `SYSTEM_ALERT_WINDOW`：桌面歌词悬浮窗（`Settings.ACTION_MANAGE_OVERLAY_PERMISSION` 引导授权）。
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`：设置 → 播放控制 →「后台保活（忽略电池优化）」引导加入系统白名单。
+- `VIBRATE`：触感反馈（`FoliaAndroid.vibrate(ms)`）。
 - `READ_MEDIA_AUDIO` / `READ_EXTERNAL_STORAGE (≤32)`、`WRITE_EXTERNAL_STORAGE (≤28)`（导出到公共下载目录的旧系统路径）。
 - 网页数据（localStorage/IndexedDB）保存在 WebView 数据目录，origin 为 `http://127.0.0.1:37821`。
 - 原生偏好保存在 SharedPreferences `folia_native`（`release_notes_seen`、`entry_prompt_done`、`login_prompt_done` 以及上面的手机开关 / 桌面歌词样式与位置等）。

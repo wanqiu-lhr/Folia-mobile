@@ -505,6 +505,17 @@ public class PlaybackService extends Service {
         if (sAppContext != null) notifyNow(sAppContext);
     }
 
+    /** A tap (not a drag) on the desktop-lyrics window toggles play/pause, like the notification button. */
+    public static void onLyricsOverlayTap() {
+        if (!sRunning) return;
+        try {
+            sPlaying = !sPlaying;
+            applySession();
+            logUpdate("overlay tap: playpause");
+        } catch (Throwable ignored) {}
+        sendToPage("playpause");
+    }
+
     /** Moves the desktop-lyrics window back to its default spot (Settings -> reset position). */
     public static void resetLyricsOverlayPosition() {
         final PlaybackService inst = sInstance;
@@ -521,7 +532,7 @@ public class PlaybackService extends Service {
     private void syncLyricsOverlay() {
         boolean want = isLyricsOverlayPrefOn(this) && canDrawOverlay(this);
         if (want) {
-            if (lyricsWindow == null) lyricsWindow = new LyricsOverlayWindow(this);
+            if (lyricsWindow == null) lyricsWindow = new LyricsOverlayWindow(this, PlaybackService::onLyricsOverlayTap);
             try {
                 lyricsWindow.show();
                 lyricsWindow.setLines(sLyricTitle, sLyricCurrent, sLyricNext);

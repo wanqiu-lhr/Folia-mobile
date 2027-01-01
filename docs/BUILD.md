@@ -1,6 +1,6 @@
 # 从源码构建 / Building from source
 
-> 目标：从公开上游重新构建出与本仓库 Releases 中一致的 `Folia-Android-1.0.0.apk`（`versionName 1.0.0`，`versionCode 30`）。
+> 目标：从公开上游重新构建出与本仓库 Releases 中一致的 `Folia-Android-1.0.2.apk`（`versionName 1.0.2`，`versionCode 32`）。
 
 ## 1. 环境要求
 
@@ -120,4 +120,4 @@ keytool -genkeypair -v -keystore release.keystore -alias folia \
 - folium-netease：`irtrdr/folium-netease` `1.0.0`
 - KuGouMusicApi：`MakcRe/KuGouMusicApi` tag `v1.6.0`
 - Node 运行时：`AtFlun/nodejs-mobile` release `v22.23.2` 的 `android-libnode.zip`
-- 本应用：`versionName 1.0.0`，`versionCode 30`，`applicationId top.izuna.foliaandroid`
+- 本应用：`versionName 1.0.2`，`versionCode 32`，`applicationId top.izuna.foliaandroid`

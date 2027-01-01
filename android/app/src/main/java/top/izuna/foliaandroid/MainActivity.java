@@ -18,6 +18,8 @@ import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -51,7 +53,7 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FoliaMain";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.2";
 
     private WebView webView;
     private AppServer server;
@@ -485,7 +487,8 @@ public class MainActivity extends Activity {
                 if ("keep_screen_on".equals(key)) {
                     activity.applyKeepScreenOn();
                 }
-                if ("lyrics_overlay_next".equals(key)) {
+                if ("lyrics_overlay_next".equals(key) || "lyrics_overlay_locked".equals(key)
+                        || "lyrics_overlay_opacity".equals(key)) {
                     PlaybackService.refreshLyricsOverlayStyle();
                 }
                 if ("capsule_lyrics".equals(key)) {
@@ -656,6 +659,79 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void resetLyricsOverlayPosition() {
             PlaybackService.resetLyricsOverlayPosition();
+        }
+
+        /** Whether the app is already on the system battery-optimization whitelist. */
+        @JavascriptInterface
+        public boolean isIgnoringBatteryOptimizations() {
+            try {
+                if (Build.VERSION.SDK_INT < 23) return true;
+                android.os.PowerManager pm = (android.os.PowerManager) activity.getSystemService(POWER_SERVICE);
+                return pm != null && pm.isIgnoringBatteryOptimizations(activity.getPackageName());
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        /** Opens the system dialog asking to ignore battery optimizations; true when already ignored. */
+        @JavascriptInterface
+        public boolean requestIgnoreBatteryOptimizations() {
+            if (isIgnoringBatteryOptimizations()) return true;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                    } catch (Exception e2) {
+                        Toast.makeText(MainActivity.this, "无法打开电池优化设置", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            return false;
+        }
+
+        /** Current window brightness in percent (0-100; system brightness when the window has none), or -1. */
+        @JavascriptInterface
+        public int getBrightness() {
+            try {
+                float win = activity.getWindow().getAttributes().screenBrightness;
+                if (win >= 0f) return Math.max(0, Math.min(100, Math.round(win * 100f)));
+                int sys = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, -1);
+                if (sys < 0) return 50;
+                return Math.max(0, Math.min(100, Math.round(sys * 100f / 255f)));
+            } catch (Exception e) {
+                return -1;
+            }
+        }
+
+        /** Sets this window's brightness (1-100); the system brightness setting is left alone. */
+        @JavascriptInterface
+        public void setBrightness(final int percent) {
+            runOnUiThread(() -> {
+                try {
+                    int clamped = Math.max(1, Math.min(100, percent));
+                    WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
+                    lp.screenBrightness = clamped / 100f;
+                    activity.getWindow().setAttributes(lp);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        /** Short haptic tick for button presses (ms clamped 1-60); true when the device vibrated. */
+        @JavascriptInterface
+        public boolean vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return false;
+                int d = Math.max(1, Math.min(60, ms));
+                v.vibrate(VibrationEffect.createOneShot(d, VibrationEffect.DEFAULT_AMPLITUDE));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
 
         @JavascriptInterface

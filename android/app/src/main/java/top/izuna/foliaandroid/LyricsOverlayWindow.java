@@ -45,10 +45,13 @@ class LyricsOverlayWindow {
     private WindowManager.LayoutParams params;
     private boolean attached = false;
     private String lastNext = "";
+    /** Run when the window is tapped (not dragged): toggles play/pause. */
+    private final Runnable onTap;
 
-    LyricsOverlayWindow(Context context) {
+    LyricsOverlayWindow(Context context, Runnable onTap) {
         this.context = context.getApplicationContext();
         this.windowManager = (WindowManager) this.context.getSystemService(Context.WINDOW_SERVICE);
+        this.onTap = onTap;
     }
 
     boolean isAttached() {
@@ -98,6 +101,8 @@ class LyricsOverlayWindow {
             private float downY;
             private int startX;
             private int startY;
+            private long downTime;
+            private boolean moved;
 
             @Override
             public boolean onTouch(View view, MotionEvent event) {
@@ -108,24 +113,40 @@ class LyricsOverlayWindow {
                         downY = event.getRawY();
                         startX = params.x;
                         startY = params.y;
+                        downTime = System.currentTimeMillis();
+                        moved = false;
                         return true;
                     case MotionEvent.ACTION_MOVE: {
-                        params.x = startX + Math.round(event.getRawX() - downX);
-                        params.y = Math.max(0, startY + Math.round(event.getRawY() - downY));
+                        float dx = event.getRawX() - downX;
+                        float dy = event.getRawY() - downY;
+                        if (!moved && Math.hypot(dx, dy) < dp(6)) return true;
+                        moved = true;
+                        if (isLocked()) return true;
+                        params.x = startX + Math.round(dx);
+                        params.y = Math.max(0, startY + Math.round(dy));
                         try {
                             windowManager.updateViewLayout(root, params);
                         } catch (Exception ignored) {}
                         return true;
                     }
                     case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL:
-                        try {
-                            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                                    .putInt("lyrics_overlay_x", params.x)
-                                    .putInt("lyrics_overlay_y", params.y)
-                                    .apply();
-                        } catch (Exception ignored) {}
+                    case MotionEvent.ACTION_CANCEL: {
+                        boolean isUp = event.getActionMasked() == MotionEvent.ACTION_UP;
+                        // A short tap that did not move plays/pauses (pref lyrics_overlay_tap_play, default on).
+                        if (isUp && !moved && System.currentTimeMillis() - downTime <= 350 && tapPlayEnabled() && onTap != null) {
+                            try { onTap.run(); } catch (Exception ignored) {}
+                            return true;
+                        }
+                        if (!isLocked()) {
+                            try {
+                                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                                        .putInt("lyrics_overlay_x", params.x)
+                                        .putInt("lyrics_overlay_y", params.y)
+                                        .apply();
+                            } catch (Exception ignored) {}
+                        }
                         return true;
+                    }
                     default:
                         return false;
                 }
@@ -351,7 +372,46 @@ class LyricsOverlayWindow {
             nextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, nextSp);
             nextView.setTextColor(nextColor);
             nextView.setShadowLayer(Math.max(1f, look.glow * 0.6f), 0f, 1f, glowColor);
+            root.setAlpha(opacityValue());
+            applyLockState();
             updateNextVisibility();
+        } catch (Exception ignored) {}
+    }
+
+    /** A boolean pref of the overlay ("lyrics_overlay_*"); the fallback applies while it is unset. */
+    private boolean prefFlag(String key, boolean fallback) {
+        try {
+            String value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "");
+            return value.isEmpty() ? fallback : "1".equals(value);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private boolean isLocked() { return prefFlag("lyrics_overlay_locked", false); }
+
+    private boolean tapPlayEnabled() { return prefFlag("lyrics_overlay_tap_play", true); }
+
+    /** Whole-window opacity from "lyrics_overlay_opacity" (percent 20-100, default 100). */
+    private float opacityValue() {
+        try {
+            String raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("lyrics_overlay_opacity", "");
+            if (raw.isEmpty()) return 1f;
+            int pct = Math.max(20, Math.min(100, Integer.parseInt(raw.trim())));
+            return pct / 100f;
+        } catch (Exception e) {
+            return 1f;
+        }
+    }
+
+    /** While the "lyrics_overlay_locked" pref is on, touches pass through the window and dragging is off. */
+    void applyLockState() {
+        if (!attached || root == null || params == null) return;
+        try {
+            int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+            if (isLocked()) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            params.flags = flags;
+            windowManager.updateViewLayout(root, params);
         } catch (Exception ignored) {}
     }
 

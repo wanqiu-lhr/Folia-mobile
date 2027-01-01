@@ -1,5 +1,5 @@
 diff --git a/index.html b/index.html
-index 39ec48ce..882431dc 100644
+index 39ec48ce4..882431dc5 100644
 --- a/index.html
 +++ b/index.html
 @@ -2,7 +2,7 @@
@@ -12,7 +12,7 @@ index 39ec48ce..882431dc 100644
      <meta name="description" content="一个动态歌词播放器，支持 AI 主题生成" />
      <meta name="theme-color" content="#09090b" />
 diff --git a/sources/qq/core/qqSelfCheck.ts b/sources/qq/core/qqSelfCheck.ts
-index e36df222..58dff076 100644
+index e36df2223..58dff0760 100644
 --- a/sources/qq/core/qqSelfCheck.ts
 +++ b/sources/qq/core/qqSelfCheck.ts
 @@ -24,6 +24,9 @@ const isMisplacedLoopbackApi = (remoteBase: string): boolean => {
@@ -26,7 +26,7 @@ index e36df222..58dff076 100644
          return !isLoopbackHost(window.location.hostname) || MOBILE_UA.test(userAgent);
      } catch {
 diff --git a/src/App.tsx b/src/App.tsx
-index 113338a8..a65643b5 100644
+index 113338a85..519649d01 100644
 --- a/src/App.tsx
 +++ b/src/App.tsx
 @@ -6,8 +6,6 @@ import { loadCachedOrFetchCover } from './services/coverCache';
@@ -46,7 +46,7 @@ index 113338a8..a65643b5 100644
  // Lazy so animejs (~38KB gz) stays out of the bootstrap chunk: this overlay only ever draws when the
  // animation switch is on AND the mode is automix, both off by default, so it is mounted only then.
  const AutomixTransitionAnimation = lazy(() => import('./components/app/overlays/AutomixTransitionAnimation'));
-@@ -30,7 +27,6 @@ const loadLattice = () => import('./components/app/lattice/Lattice');
+@@ -30,13 +27,15 @@ const loadLattice = () => import('./components/app/lattice/Lattice');
  const Lattice = lazy(loadLattice);
  import { useVisualizerAroundWall, wallExitCompleted, WALL_LAYER } from './components/app/lattice/wallLayer';
  import { useMorphKeepsHost } from './components/collectionFlight';
@@ -54,7 +54,16 @@ index 113338a8..a65643b5 100644
  import ReleaseNotesDialog from './components/modal/ReleaseNotesDialog';
  import LegacyModelsPrompt from './components/modal/LegacyModelsPrompt';
  import { PlaybackEntryViewPrompt } from './components/modal/playback-entry-view/PlaybackEntryViewPrompt';
-@@ -164,6 +160,10 @@ import { transitionCapabilities } from './services/automix/stems';
+ import { LocalFolderAccessPrompt } from './components/local-folder-access/LocalFolderAccessPrompt';
+ import { QishuiRetiredPrompt } from './components/qishui-retired/QishuiRetiredPrompt';
+ import { useStartupExperienceGate } from './hooks/useStartupExperienceGate';
++import OnboardingTourHost from './components/onboarding/OnboardingTourHost';
++import { useRegisterTourNavigation } from './components/onboarding/tourNavigation';
++import { useGlobalTouchFeedback } from './hooks/useGlobalTouchFeedback';
+ import { useAppDialogsModel } from './components/app/dialogs/useAppDialogsModel';
+ import { useHomeModel } from './components/app/home/useHomeModel';
+ import { createLyricFilterPatternSaver } from './components/app/home/createLyricFilterPatternSaver';
+@@ -164,6 +163,10 @@ import { transitionCapabilities } from './services/automix/stems';
  import { buildLocalLibraryIndex } from './utils/localLibraryIndex';
  import type { PlayerChromeVisibilityMode } from './types/remoteControl';
  import { setStatusMessage as setStatusMsg } from './stores/useStatusMessageStore';
@@ -65,7 +74,16 @@ index 113338a8..a65643b5 100644
  import { selectVisualizerSettingsSnapshot, useVisualizerSettingsStore } from './stores/useVisualizerSettingsStore';
  import { selectLyricSettingsSnapshot, useLyricSettingsStore } from './stores/useLyricSettingsStore';
  import { selectTypographySettingsSnapshot, useTypographySettingsStore } from './stores/useTypographySettingsStore';
-@@ -1545,6 +1545,27 @@ export default function App() {
+@@ -739,6 +742,8 @@ export default function App() {
+         popCollectionTo,
+         backCollection,
+     } = useAppNavigation();
++    useRegisterTourNavigation({ home: navigateToHome, player: navigateToPlayer });
++    useGlobalTouchFeedback();
+     const reduceLatticeMotion = useReducedMotionFor('lattice');
+     const visualizerAroundWall = useVisualizerAroundWall();
+ 
+@@ -1545,6 +1550,27 @@ export default function App() {
          syncStageLyricsClock,
      });
  
@@ -93,7 +111,7 @@ index 113338a8..a65643b5 100644
      const { personalFmSelection, personalFmSelectionLabel, isPersonalFmModeSupported, setPersonalFmSelection } = usePersonalFmModeController({
          isFmMode,
          currentSong,
-@@ -2631,6 +2652,17 @@ export default function App() {
+@@ -2631,6 +2657,17 @@ export default function App() {
                      return;
                  }
  
@@ -111,7 +129,7 @@ index 113338a8..a65643b5 100644
                  // If single loop is active, native loop handles it.
                  // If not, we handle queue logic.
                  if (effectiveLoopMode !== 'one') {
-@@ -2916,10 +2948,6 @@ export default function App() {
+@@ -2916,10 +2953,6 @@ export default function App() {
              {/* 旧版 automix 模型留在用户自选目录里时，问一次要不要删；没有就什么都不画。 */}
              <LegacyModelsPrompt isDaylight={isDaylight} />
  
@@ -122,7 +140,7 @@ index 113338a8..a65643b5 100644
              {currentView === 'player' && !(isLyricMatchOpen && isLocalPlaybackSong(currentSong)) && (
                  <PlayerPanel model={playerPanelModel} />
              )}
-@@ -2937,17 +2965,6 @@ export default function App() {
+@@ -2937,17 +2970,6 @@ export default function App() {
                  isFoliaSongLiked={isFoliaSongLiked}
              />
  
@@ -140,7 +158,7 @@ index 113338a8..a65643b5 100644
              <CommandPalette
                  activeIndex={commandPalette.activeIndex}
                  activePreview={commandPalette.activePreview}
-@@ -2986,8 +3003,9 @@ export default function App() {
+@@ -2986,13 +3008,16 @@ export default function App() {
                  isDaylight={isDaylight}
                  onClose={startupExperience.closeReleaseNotes}
              />
@@ -151,8 +169,15 @@ index 113338a8..a65643b5 100644
              <LocalFolderAccessPrompt theme={theme} />
              <QishuiRetiredPrompt />
              {/* With 自动 AI 分词 on, segments a song that has no saved split by itself (issue #960). */}
+             <AutoLyricSegmentationHost visualizerMode={visualizerMode} isLyricsLoading={isLyricsLoading} save={lyricSegmentationActions.save} />
+             <TrackEndCountdownHost enabled={stageTrackPillOnScreen && nextUpTrack !== null} duration={displayDuration} />
++            {/* First-run spotlight tour; replayable from Settings → General. */}
++            <OnboardingTourHost />
+         </AppShell>
+     );
+ }
 diff --git a/src/components/UnifiedPanel.tsx b/src/components/UnifiedPanel.tsx
-index 5816a030..53b142a9 100644
+index 5816a0302..53b142a92 100644
 --- a/src/components/UnifiedPanel.tsx
 +++ b/src/components/UnifiedPanel.tsx
 @@ -29,7 +29,6 @@ import { usePlayerPanelTabShortcut } from '../hooks/usePlayerPanelTabShortcut';
@@ -176,7 +201,7 @@ index 5816a030..53b142a9 100644
                          onSaveCurrentQueueAsPlaylist={onSaveCurrentQueueAsPlaylist}
                          isDaylight={isDaylight}
 diff --git a/src/components/app/lattice/LatticeQuickActions.tsx b/src/components/app/lattice/LatticeQuickActions.tsx
-index 718d6862..0ea8f02b 100644
+index 718d68626..0ea8f02bd 100644
 --- a/src/components/app/lattice/LatticeQuickActions.tsx
 +++ b/src/components/app/lattice/LatticeQuickActions.tsx
 @@ -27,17 +27,6 @@ const LatticeQuickActions = ({ tile, width, expanded }: LatticeQuickActionsProps
@@ -198,7 +223,7 @@ index 718d6862..0ea8f02b 100644
              ? [{ id: 'save-to-playlist', label: t('playlist.saveToPlaylist'), icon: Star, run: () => openAddSongsToPlaylist([song]) }]
              : []),
 diff --git a/src/components/app/playback/bridges/usePlaybackAudioBridge.ts b/src/components/app/playback/bridges/usePlaybackAudioBridge.ts
-index 32cf88ce..01a66ea1 100644
+index 32cf88ce8..01a66ea16 100644
 --- a/src/components/app/playback/bridges/usePlaybackAudioBridge.ts
 +++ b/src/components/app/playback/bridges/usePlaybackAudioBridge.ts
 @@ -19,6 +19,7 @@ import { createBalancePlay } from '../../../../services/volumeBalance/balancePla
@@ -253,7 +278,7 @@ index 32cf88ce..01a66ea1 100644
      const previousAudioSrcRef = useRef<string | null>(null);
      const replayGainLogSignatureRef = useRef<string | null>(null);
 diff --git a/src/components/app/search/SearchWorkspace.tsx b/src/components/app/search/SearchWorkspace.tsx
-index 36214226..7bc7eeb0 100644
+index 362142269..7bc7eeb0f 100644
 --- a/src/components/app/search/SearchWorkspace.tsx
 +++ b/src/components/app/search/SearchWorkspace.tsx
 @@ -255,7 +255,6 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
@@ -264,8 +289,30 @@ index 36214226..7bc7eeb0 100644
                                          canSaveTrackToPlaylist={canOpenPlaylistPickerFor}
                                          onSaveTrackToPlaylist={saveTrackToPlaylist}
                                          onOpenArtist={onOpenArtist}
+diff --git a/src/components/app/touch-feedback/touchFeedback.css b/src/components/app/touch-feedback/touchFeedback.css
+new file mode 100644
+index 000000000..3dedb6be8
+--- /dev/null
++++ b/src/components/app/touch-feedback/touchFeedback.css
+@@ -0,0 +1,16 @@
++/* src/components/app/touch-feedback/touchFeedback.css
++   Android press feedback on touch: the interactive control scales down slightly while held.
++   The smooth animation itself is driven from useGlobalTouchFeedback.ts (Web Animations API) so
++   button utilities cannot override it; this :active rule is the static fallback and also covers
++   mouse presses. Uses the standalone `scale` property so it never fights an element's transform.
++   Off for the uiMicroMotion reduce-motion surface. */
++
++@layer base {
++    html.folia-android :where(button, [role='button'], [role='switch'], [role='tab'], [role='checkbox'], [role='radio'], [role='menuitem']):not(:disabled):not([aria-disabled='true']):active {
++        scale: 0.94;
++    }
++
++    html.folia-android[data-reduce-motion~='uiMicroMotion'] :where(button, [role='button'], [role='switch'], [role='tab'], [role='checkbox'], [role='radio'], [role='menuitem']) {
++        scale: none;
++    }
++}
 diff --git a/src/components/command-palette/commands/index.ts b/src/components/command-palette/commands/index.ts
-index ac2104e6..efe400a2 100644
+index ac2104e69..efe400a26 100644
 --- a/src/components/command-palette/commands/index.ts
 +++ b/src/components/command-palette/commands/index.ts
 @@ -10,8 +10,6 @@ import { settingsCommands } from './settingsCommands';
@@ -293,7 +340,7 @@ index ac2104e6..efe400a2 100644
  
 diff --git a/src/components/login/AndroidLoginPrompt.tsx b/src/components/login/AndroidLoginPrompt.tsx
 new file mode 100644
-index 00000000..17dcefde
+index 000000000..17dcefde1
 --- /dev/null
 +++ b/src/components/login/AndroidLoginPrompt.tsx
 @@ -0,0 +1,120 @@
@@ -418,7 +465,7 @@ index 00000000..17dcefde
 +
 +export default AndroidLoginPrompt;
 diff --git a/src/components/modal/SettingsModal.tsx b/src/components/modal/SettingsModal.tsx
-index 7bb715bb..f857ae5e 100644
+index 7bb715bbe..f857ae5ea 100644
 --- a/src/components/modal/SettingsModal.tsx
 +++ b/src/components/modal/SettingsModal.tsx
 @@ -41,7 +41,7 @@ import { buildSettingsSearchEntries, searchSettings, type SettingsSearchEntry }
@@ -479,7 +526,7 @@ index 7bb715bb..f857ae5e 100644
                                          </div>
                                      </SettingsPageContext.Provider>
 diff --git a/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx b/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx
-index dd69f138..86d030a7 100644
+index dd69f1385..86d030a74 100644
 --- a/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx
 +++ b/src/components/modal/playback-entry-view/PlaybackEntryViewPrompt.tsx
 @@ -14,6 +14,7 @@ import { OVERLAY_CALM_TRANSITION, OVERLAY_TRANSITION } from '../../shared/overla
@@ -499,7 +546,7 @@ index dd69f138..86d030a7 100644
      }, [closeStoredPrompt]);
  
 diff --git a/src/components/modal/settings/kit/Button.tsx b/src/components/modal/settings/kit/Button.tsx
-index d300c081..87ccce4d 100644
+index d300c081f..87ccce4d6 100644
 --- a/src/components/modal/settings/kit/Button.tsx
 +++ b/src/components/modal/settings/kit/Button.tsx
 @@ -8,7 +8,7 @@ import { Tooltip } from './Tooltip';
@@ -521,7 +568,7 @@ index d300c081..87ccce4d 100644
                  {Icon && <Icon size={14} />}
                  {children}
 diff --git a/src/components/modal/settings/kit/Chips.tsx b/src/components/modal/settings/kit/Chips.tsx
-index 696267c8..7640866e 100644
+index 696267c85..7640866ed 100644
 --- a/src/components/modal/settings/kit/Chips.tsx
 +++ b/src/components/modal/settings/kit/Chips.tsx
 @@ -20,7 +20,7 @@ type ChipsProps = {
@@ -543,7 +590,7 @@ index 696267c8..7640866e 100644
                  <span
                      className={`st-t-fast grid h-4 w-4 place-items-center rounded-[5px] transition-[background-color,box-shadow] ${item.checked ? 'bg-[var(--st-accent)] text-[color:var(--st-on-accent)]' : 'shadow-[inset_0_0_0_1.5px_var(--st-t3)]'}`}
 diff --git a/src/components/modal/settings/kit/Menu.tsx b/src/components/modal/settings/kit/Menu.tsx
-index 1bf7ed32..75c46f76 100644
+index 1bf7ed32d..75c46f767 100644
 --- a/src/components/modal/settings/kit/Menu.tsx
 +++ b/src/components/modal/settings/kit/Menu.tsx
 @@ -81,7 +81,7 @@ export const Menu: React.FC<MenuProps> = ({ anchorRef, open, onClose, label, ite
@@ -556,7 +603,7 @@ index 1bf7ed32..75c46f76 100644
                          {Icon && <Icon size={15} className="shrink-0 text-[color:var(--st-t2)]" />}
                          <span className="flex-1">{item.label}</span>
 diff --git a/src/components/modal/settings/kit/PageHeader.tsx b/src/components/modal/settings/kit/PageHeader.tsx
-index b09fbae1..ad0450f5 100644
+index b09fbae15..ad0450f5c 100644
 --- a/src/components/modal/settings/kit/PageHeader.tsx
 +++ b/src/components/modal/settings/kit/PageHeader.tsx
 @@ -47,7 +47,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, contents, activeI
@@ -569,7 +616,7 @@ index b09fbae1..ad0450f5 100644
              {hasTabs && <Tabs contents tabs={contents} activeId={activeId} onSelect={onSelect} className={UNDER_ROW_PADDING} />}
          </header>
 diff --git a/src/components/modal/settings/kit/Row.tsx b/src/components/modal/settings/kit/Row.tsx
-index caabe23c..ec089791 100644
+index caabe23c3..ec089791d 100644
 --- a/src/components/modal/settings/kit/Row.tsx
 +++ b/src/components/modal/settings/kit/Row.tsx
 @@ -129,7 +129,7 @@ export const Row: React.FC<RowProps> = ({ option, label, notice, hint, note, sub
@@ -582,7 +629,7 @@ index caabe23c..ec089791 100644
                                      <Info size={15} />
                                  </button>
 diff --git a/src/components/modal/settings/kit/Segmented.tsx b/src/components/modal/settings/kit/Segmented.tsx
-index 5d5f694b..f512085f 100644
+index 5d5f694b3..f512085fb 100644
 --- a/src/components/modal/settings/kit/Segmented.tsx
 +++ b/src/components/modal/settings/kit/Segmented.tsx
 @@ -30,7 +30,7 @@ export const Segmented = <T extends string>({ value, options, onChange, fill, di
@@ -604,7 +651,7 @@ index 5d5f694b..f512085f 100644
                          {selected && (
                              // One element shared by the options: framer-motion moves it from the old
 diff --git a/src/components/modal/settings/kit/Tabs.tsx b/src/components/modal/settings/kit/Tabs.tsx
-index 3ef0ab1b..3b67ea68 100644
+index 3ef0ab1b5..3b67ea680 100644
 --- a/src/components/modal/settings/kit/Tabs.tsx
 +++ b/src/components/modal/settings/kit/Tabs.tsx
 @@ -78,7 +78,7 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, activeId, onSelect, action, co
@@ -644,7 +691,7 @@ index 3ef0ab1b..3b67ea68 100644
      );
  };
 diff --git a/src/components/modal/settings/kit/Toggle.tsx b/src/components/modal/settings/kit/Toggle.tsx
-index fe41bcf5..a173e0eb 100644
+index fe41bcf56..a173e0eb0 100644
 --- a/src/components/modal/settings/kit/Toggle.tsx
 +++ b/src/components/modal/settings/kit/Toggle.tsx
 @@ -22,10 +22,10 @@ export const Toggle: React.FC<ToggleProps> = ({ checked, onChange, disabled, lab
@@ -661,7 +708,7 @@ index fe41bcf5..a173e0eb 100644
      </button>
  );
 diff --git a/src/components/modal/settings/kit/kit.css b/src/components/modal/settings/kit/kit.css
-index 5df84c82..98149b17 100644
+index 5df84c823..98149b174 100644
 --- a/src/components/modal/settings/kit/kit.css
 +++ b/src/components/modal/settings/kit/kit.css
 @@ -167,3 +167,56 @@
@@ -722,7 +769,7 @@ index 5df84c82..98149b17 100644
 +    }
 +}
 diff --git a/src/components/modal/settings/navigation/SettingsCompactNav.tsx b/src/components/modal/settings/navigation/SettingsCompactNav.tsx
-index adf0136d..68f1e5d5 100644
+index adf0136da..68f1e5d54 100644
 --- a/src/components/modal/settings/navigation/SettingsCompactNav.tsx
 +++ b/src/components/modal/settings/navigation/SettingsCompactNav.tsx
 @@ -99,7 +99,7 @@ export const SettingsCompactNav: React.FC<SettingsCompactNavProps> = ({
@@ -759,7 +806,7 @@ index adf0136d..68f1e5d5 100644
              </div>
              <AnimatePresence>
 diff --git a/src/components/modal/settings/navigation/SettingsSearchField.tsx b/src/components/modal/settings/navigation/SettingsSearchField.tsx
-index f24f2414..639a0977 100644
+index f24f24143..639a0977c 100644
 --- a/src/components/modal/settings/navigation/SettingsSearchField.tsx
 +++ b/src/components/modal/settings/navigation/SettingsSearchField.tsx
 @@ -37,7 +37,7 @@ export const SettingsSearchField: React.FC<SettingsSearchFieldProps> = ({
@@ -781,7 +828,7 @@ index f24f2414..639a0977 100644
                      <X size={14} />
                  </button>
 diff --git a/src/components/modal/settings/navigation/settingsNavModel.ts b/src/components/modal/settings/navigation/settingsNavModel.ts
-index f00f7abd..88c1d0e1 100644
+index f00f7abd2..88c1d0e10 100644
 --- a/src/components/modal/settings/navigation/settingsNavModel.ts
 +++ b/src/components/modal/settings/navigation/settingsNavModel.ts
 @@ -4,6 +4,8 @@ import { Boxes, Cable, Contrast, Database, FolderOpen, Gauge, Keyboard, LayoutGr
@@ -830,10 +877,10 @@ index f00f7abd..88c1d0e1 100644
                      id: section.id,
                      icon: section.icon,
 diff --git a/src/components/modal/settings/pages/GeneralPage.tsx b/src/components/modal/settings/pages/GeneralPage.tsx
-index 0bcd5397..f105ebee 100644
+index 0bcd53978..24645722f 100644
 --- a/src/components/modal/settings/pages/GeneralPage.tsx
 +++ b/src/components/modal/settings/pages/GeneralPage.tsx
-@@ -11,6 +11,14 @@ import { Button, Group, Reveal, Row, Segmented, Select, Toggle, option, type Set
+@@ -11,6 +11,15 @@ import { Button, Group, Reveal, Row, Segmented, Select, Toggle, option, type Set
  import { FoundUpdateRow } from './FoundUpdateRow';
  import { ChinaDrivesRow } from './ChinaDrivesRow';
  import { useSettingsPage } from './settingsPageContext';
@@ -845,15 +892,17 @@ index 0bcd5397..f105ebee 100644
 +import { openLoginWindow } from '../../../login/loginWindowStore';
 +import { rowStatus } from '../../../login/platformRows';
 +import { PlatformMark } from '../../../login/PlatformMark';
++import { openOnboardingTour } from '../../../../stores/useOnboardingTourStore';
  
  // src/components/modal/settings/pages/GeneralPage.tsx
  // The 通用 page: the interface language, what the app does when it starts and how its window
-@@ -21,12 +29,14 @@ const LANGUAGE: SettingsGroupDef = { id: 'languageSettings', titleKey: 'options.
+@@ -21,20 +30,93 @@ const LANGUAGE: SettingsGroupDef = { id: 'languageSettings', titleKey: 'options.
  const LAUNCH: SettingsGroupDef = { id: 'labWindowAndTools', titleKey: 'options.settingsHeadingLaunch' };
  const UPDATE: SettingsGroupDef = { id: 'updateCheck', titleKey: 'options.updateCheck', electronOnly: true };
  const PONDER: SettingsGroupDef = { id: 'ponderHints', titleKey: 'options.ponderHints' };
 +// Folia Android: music-account sign-in from Settings (General page).
 +const ACCOUNTS: SettingsGroupDef = { id: 'androidMusicAccounts', titleKey: 'options.settingsHeadingAndroidAccounts', available: () => isAndroidApp() };
++const GUIDE: SettingsGroupDef = { id: 'onboardingGuide', titleKey: 'options.onboardingGuide' };
  
  const O = {
      language: option(LANGUAGE, 'appLanguage', 'options.appLanguage'),
@@ -864,8 +913,9 @@ index 0bcd5397..f105ebee 100644
      updateCheck: option(UPDATE, 'enableUpdateCheck', 'options.enableUpdateCheck'),
      autoUpdate: option(UPDATE, 'enableAutoUpdate', 'options.enableAutoUpdate'),
      updateChannel: option(UPDATE, 'updateChannel', 'options.updateChannel'),
-@@ -34,7 +44,76 @@ const O = {
+     ponderHints: option(PONDER, 'ponderHintVisibility', 'options.ponderHints'),
      ponderTouchButton: option(PONDER, 'ponderTouchButton', 'options.ponderTouchButton'),
++    onboardingTour: option(GUIDE, 'onboardingTourReplay', 'options.onboardingTourReplay'),
  };
  
 -export const OPTIONS: SettingsOptionDef[] = Object.values(O);
@@ -942,26 +992,43 @@ index 0bcd5397..f105ebee 100644
  
  const GeneralPage: React.FC = () => {
      const { t, i18n } = useTranslation();
-@@ -95,11 +174,15 @@ const GeneralPage: React.FC = () => {
+@@ -49,6 +131,7 @@ const GeneralPage: React.FC = () => {
+     const titlebarButtons = usePlayerChromeSettingsStore(state => state.alwaysShowMainWindowTitlebar);
+     const setTitlebarButtons = usePlayerChromeSettingsStore(state => state.handleToggleAlwaysShowMainWindowTitlebar);
+     const ponder = usePonderStore(useShallow(selectPonderSettingsSnapshot));
++    const closeSettings = useSettingsModalStore(state => state.closeSettings);
+ 
+     const resolvedLanguage = i18n.resolvedLanguage;
+     const resolvedLanguageLabel = resolvedLanguage === 'zh-TW'
+@@ -95,8 +178,25 @@ const GeneralPage: React.FC = () => {
                          <Toggle checked={openPlayerOnLaunch} onChange={onToggleOpenPlayerOnLaunch} />
                      </Row>
                  )}
 -                <Row option={O.titlebarButtons} hint={t('options.alwaysShowMainWindowTitlebarDesc')}>
 -                    <Toggle checked={titlebarButtons} onChange={setTitlebarButtons} />
--                </Row>
 +                {!isAndroidApp() && (
 +                    <Row option={O.titlebarButtons} hint={t('options.alwaysShowMainWindowTitlebarDesc')}>
 +                        <Toggle checked={titlebarButtons} onChange={setTitlebarButtons} />
 +                    </Row>
 +                )}
-             </Group>
- 
++            </Group>
++
 +            {isAndroidApp() && <AndroidMusicAccountsRows />}
 +
-             {isElectron && (
-                 <Group
-                     def={UPDATE}
-@@ -154,22 +237,6 @@ const GeneralPage: React.FC = () => {
++            <Group def={GUIDE}>
++                <Row option={O.onboardingTour} hint={t('options.onboardingTourReplayDesc')}>
++                    <Button
++                        onClick={() => {
++                            closeSettings();
++                            window.setTimeout(() => openOnboardingTour('replay'), 280);
++                        }}
++                    >
++                        {t('options.onboardingTourReplayBtn')}
++                    </Button>
+                 </Row>
+             </Group>
+ 
+@@ -154,22 +254,6 @@ const GeneralPage: React.FC = () => {
                  </Group>
              )}
  
@@ -985,7 +1052,7 @@ index 0bcd5397..f105ebee 100644
      );
  };
 diff --git a/src/components/modal/settings/pages/GraphicsPage.tsx b/src/components/modal/settings/pages/GraphicsPage.tsx
-index e98c8a4f..ba3520a0 100644
+index e98c8a4f2..ba3520a02 100644
 --- a/src/components/modal/settings/pages/GraphicsPage.tsx
 +++ b/src/components/modal/settings/pages/GraphicsPage.tsx
 @@ -15,6 +15,7 @@ import { NATIVE_BLUR_SUPPORTED } from '../../../../utils/nativeBlurSupport';
@@ -1037,7 +1104,7 @@ index e98c8a4f..ba3520a0 100644
              </Group>
  
 diff --git a/src/components/modal/settings/pages/HelpPage.tsx b/src/components/modal/settings/pages/HelpPage.tsx
-index 63b31a89..e85ff11a 100644
+index 63b31a895..e85ff11ad 100644
 --- a/src/components/modal/settings/pages/HelpPage.tsx
 +++ b/src/components/modal/settings/pages/HelpPage.tsx
 @@ -1,9 +1,8 @@
@@ -1384,7 +1451,7 @@ index 63b31a89..e85ff11a 100644
                  >
                      <Button variant="quiet" onClick={() => openOutsideLink(REPOSITORY_URL)}>
 diff --git a/src/components/modal/settings/pages/HomePage.tsx b/src/components/modal/settings/pages/HomePage.tsx
-index 48caf126..f1f7ce05 100644
+index 48caf1265..f1f7ce058 100644
 --- a/src/components/modal/settings/pages/HomePage.tsx
 +++ b/src/components/modal/settings/pages/HomePage.tsx
 @@ -53,9 +53,9 @@ const O = {
@@ -1437,7 +1504,7 @@ index 48caf126..f1f7ce05 100644
      );
  };
 diff --git a/src/components/modal/settings/pages/PlaybackPage.tsx b/src/components/modal/settings/pages/PlaybackPage.tsx
-index c696654e..992e621b 100644
+index c696654e0..6f8842b6e 100644
 --- a/src/components/modal/settings/pages/PlaybackPage.tsx
 +++ b/src/components/modal/settings/pages/PlaybackPage.tsx
 @@ -1,5 +1,6 @@
@@ -1485,7 +1552,7 @@ index c696654e..992e621b 100644
  
  const O = {
      transition: option(TRANSITION, 'transitionEnable', 'options.transitionEnable'),
-@@ -44,7 +61,234 @@ const O = {
+@@ -44,7 +61,239 @@ const O = {
      voiceInputPause: option(BEHAVIOR, 'voiceInputPause', 'options.voiceInputPause', { electronOnly: true, available: () => runsOnWindows() }),
  };
  
@@ -1512,6 +1579,11 @@ index c696654e..992e621b 100644
 +    capsuleLyrics: option(LYRICS, 'androidCapsuleLyrics', 'options.androidCapsuleLyrics', { available: () => isAndroidApp() }),
 +    keepScreenOn: option(PHONE, 'androidKeepScreenOn', 'options.androidKeepScreenOn', { available: () => isAndroidApp() }),
 +    gestures: option(PHONE, 'androidPlayerGestures', 'options.androidPlayerGestures', { available: () => isAndroidApp() }),
++    batteryOptimization: option(PHONE, 'androidBatteryOptimization', 'options.androidBatteryOptimization', { available: () => isAndroidApp() }),
++    hapticFeedback: option(PHONE, 'androidHapticFeedback', 'options.androidHapticFeedback', { available: () => isAndroidApp() }),
++    lyricsOpacity: option(LYRICS, 'androidLyricsOpacity', 'options.androidLyricsOpacity', { available: () => isAndroidApp() }),
++    lyricsLock: option(LYRICS, 'androidLyricsLock', 'options.androidLyricsLock', { available: () => isAndroidApp() }),
++    lyricsTapPlay: option(LYRICS, 'androidLyricsTapPlay', 'options.androidLyricsTapPlay', { available: () => isAndroidApp() }),
 +};
 +
 +const B = {
@@ -1721,7 +1793,7 @@ index c696654e..992e621b 100644
  
  /**
   * The pass an animation chip plays when it is switched on: a ten-second blend at 120 BPM, addressed
-@@ -54,6 +298,266 @@ const previewCue = (renderer: TransitionRenderer) => (
+@@ -54,6 +303,343 @@ const previewCue = (renderer: TransitionRenderer) => (
      { seconds: 10, crossover: 0.55, periodSec: 0.5, preview: renderer } as const
  );
  
@@ -1756,6 +1828,7 @@ index c696654e..992e621b 100644
 +] as const;
 +const LYRICS_COLORS = ['white', 'yellow', 'pink', 'cyan', 'green'] as const;
 +const LYRICS_SIZES = ['s', 'm', 'l', 'xl'] as const;
++const LYRICS_OPACITIES = ['50', '70', '85', '100'] as const;
 +const DEFAULT_LYRICS_STYLE = 'classic';
 +// Older builds stored generic font names; keep the nearest style so saved choices still apply.
 +const LEGACY_LYRICS_STYLE_ALIASES: Record<string, string> = {
@@ -1818,6 +1891,16 @@ index c696654e..992e621b 100644
 +    const [enabled, toggleOverlay] = useLyricsOverlayEnabled();
 +    const [style, setStyle] = React.useState<LyricsOverlayStyle>(readLyricsOverlayStyle);
 +    const [showNext, setShowNext] = useAndroidSwitch('lyrics_overlay_next', true);
++    const [locked, setLocked] = useAndroidSwitch('lyrics_overlay_locked', false);
++    const [tapPlay, setTapPlay] = useAndroidSwitch('lyrics_overlay_tap_play', true);
++    const [opacity, setOpacity] = React.useState<string>(() => {
++        const stored = androidPref('lyrics_overlay_opacity');
++        return LYRICS_OPACITIES.some(value => value === stored) ? stored : '100';
++    });
++    const updateOpacity = (next: string) => {
++        setOpacity(next);
++        setAndroidPref('lyrics_overlay_opacity', next);
++    };
 +
 +    const updateStyle = (patch: Partial<LyricsOverlayStyle>) => {
 +        const next = { ...style, ...patch };
@@ -1896,6 +1979,22 @@ index c696654e..992e621b 100644
 +                        onChange: () => updateStyle({ size }),
 +                    }))}
 +                />
++            </Row>
++            <Row sub option={P.lyricsOpacity} hint={t('options.androidLyricsOpacityDesc')}>
++                <Chips
++                    items={LYRICS_OPACITIES.map(value => ({
++                        id: `androidLyricsOpacity-${value}`,
++                        label: `${value}%`,
++                        checked: opacity === value,
++                        onChange: () => updateOpacity(value),
++                    }))}
++                />
++            </Row>
++            <Row sub option={P.lyricsLock} hint={t('options.androidLyricsLockDesc')}>
++                <Toggle checked={locked} onChange={setLocked} />
++            </Row>
++            <Row sub option={P.lyricsTapPlay} hint={t('options.androidLyricsTapPlayDesc')}>
++                <Toggle checked={tapPlay} onChange={setTapPlay} />
 +            </Row>
 +            <Row sub option={P.lyricsNext} hint={t('options.androidLyricsNextDesc')}>
 +                <Toggle checked={showNext} onChange={setShowNext} />
@@ -1985,10 +2084,60 @@ index c696654e..992e621b 100644
 +    );
 +};
 +
++type AndroidPowerBridge = {
++    FoliaAndroid?: {
++        isIgnoringBatteryOptimizations?: () => boolean;
++        requestIgnoreBatteryOptimizations?: () => boolean;
++    };
++};
++
++/** Whether the app is on the system battery-optimization whitelist, or null when the bridge lacks it. */
++const readIgnoringBatteryOptimizations = (): boolean | null => {
++    try {
++        const value = (window as unknown as AndroidPowerBridge).FoliaAndroid?.isIgnoringBatteryOptimizations?.();
++        return typeof value === 'boolean' ? value : null;
++    } catch {
++        return null;
++    }
++};
++
++/** 后台保活 row: shows the whitelist state and opens the system dialog to join it. */
++const AndroidBatteryOptimizationRow: React.FC = () => {
++    const { t } = useTranslation();
++    const [ignoring, setIgnoring] = React.useState<boolean | null>(() => readIgnoringBatteryOptimizations());
++    React.useEffect(() => {
++        const refresh = () => setIgnoring(readIgnoringBatteryOptimizations());
++        window.addEventListener('focus', refresh);
++        document.addEventListener('visibilitychange', refresh);
++        return () => {
++            window.removeEventListener('focus', refresh);
++            document.removeEventListener('visibilitychange', refresh);
++        };
++    }, []);
++    if (ignoring === null) return null;
++    const handleRequest = () => {
++        try {
++            const bridge = (window as unknown as AndroidPowerBridge).FoliaAndroid;
++            if (bridge?.requestIgnoreBatteryOptimizations?.()) {
++                setIgnoring(true);
++                return;
++            }
++        } catch { /* ignore */ }
++        setStatusMessage({ type: 'info', text: t('options.androidBatteryRequestHint') });
++    };
++    return (
++        <Row option={P.batteryOptimization} hint={t('options.androidBatteryOptimizationDesc')}>
++            {ignoring
++                ? <Status tone="ok">{t('options.androidBatteryOptimized')}</Status>
++                : <Button onClick={handleRequest}>{t('options.androidBatteryRequestBtn')}</Button>}
++        </Row>
++    );
++};
++
  const PlaybackPage: React.FC = () => {
      const { t } = useTranslation();
      const { isElectron, viewProps } = useSettingsPage();
-@@ -91,6 +595,15 @@ const PlaybackPage: React.FC = () => {
+@@ -91,6 +677,16 @@ const PlaybackPage: React.FC = () => {
      })));
      const preventSleep = useDesktopSettingsStore(state => state.preventDisplaySleepDuringPlayback);
      const setPreventSleep = useDesktopSettingsStore(state => state.handleTogglePreventDisplaySleepDuringPlayback);
@@ -1998,13 +2147,14 @@ index c696654e..992e621b 100644
 +    const [volumeKeySkip, setVolumeKeySkip] = useAndroidSwitch('volume_key_skip', false);
 +    const [keepScreenOn, setKeepScreenOn] = useAndroidSwitch('keep_screen_on', true);
 +    const [gestures, setGestures] = useAndroidSwitch('player_gestures', true);
++    const [hapticFeedback, setHapticFeedback] = useAndroidSwitch('haptic_feedback', true);
 +    const [capsuleLyrics, setCapsuleLyrics] = useAndroidSwitch('capsule_lyrics', false);
 +    const playbackSpeed = usePlaybackSpeedStore(state => state.playbackSpeed);
 +    const setPlaybackSpeed = usePlaybackSpeedStore(state => state.handleSetPlaybackSpeed);
  
      // Asked on every render, not kept: whether the models are on disk can change while the page is
      // open, and the subscription below only makes the page render again when it does.
-@@ -251,6 +764,51 @@ const PlaybackPage: React.FC = () => {
+@@ -251,6 +847,55 @@ const PlaybackPage: React.FC = () => {
                      </Row>
                  )}
              </Group>
@@ -2025,8 +2175,12 @@ index c696654e..992e621b 100644
 +                    <Row option={P.keepScreenOn} hint={t('options.androidKeepScreenOnDesc')}>
 +                        <Toggle checked={keepScreenOn} onChange={setKeepScreenOn} />
 +                    </Row>
++                    <AndroidBatteryOptimizationRow />
 +                    <Row option={P.gestures} hint={t('options.androidPlayerGesturesDesc')}>
 +                        <Toggle checked={gestures} onChange={setGestures} />
++                    </Row>
++                    <Row option={P.hapticFeedback} hint={t('options.androidHapticFeedbackDesc')}>
++                        <Toggle checked={hapticFeedback} onChange={setHapticFeedback} />
 +                    </Row>
 +                    <Row option={P.unplugPause} hint={t('options.androidUnplugPauseDesc')}>
 +                        <Toggle checked={unplugPause} onChange={setUnplugPause} />
@@ -2057,7 +2211,7 @@ index c696654e..992e621b 100644
      );
  };
 diff --git a/src/components/modal/settings/pages/PlayerPage.tsx b/src/components/modal/settings/pages/PlayerPage.tsx
-index 629600b0..0bbea600 100644
+index 629600b0f..0bbea6009 100644
 --- a/src/components/modal/settings/pages/PlayerPage.tsx
 +++ b/src/components/modal/settings/pages/PlayerPage.tsx
 @@ -1,5 +1,5 @@
@@ -2285,8 +2439,927 @@ index 629600b0..0bbea600 100644
                  <Reveal when={video.enabled}>
                      <Row sub option={O.videoUrl} hint={t('options.videoLayerUrlDesc')}>
                          <TextField
+diff --git a/src/components/onboarding/OnboardingTour.tsx b/src/components/onboarding/OnboardingTour.tsx
+new file mode 100644
+index 000000000..d3d32376e
+--- /dev/null
++++ b/src/components/onboarding/OnboardingTour.tsx
+@@ -0,0 +1,329 @@
++import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
++import { createPortal } from 'react-dom';
++import { useTranslation } from 'react-i18next';
++import { useReducedMotionFor } from '../../hooks/useReducedMotionFor';
++import { useAppViewStore } from '../../stores/useAppViewStore';
++import { useOnboardingTourStore } from '../../stores/useOnboardingTourStore';
++import { useSettingsModalStore } from '../../stores/useSettingsModalStore';
++import { markOnboardingTourDone } from './onboardingPrefs';
++import { tourNavigate } from './tourNavigation';
++import { TOUR_ICONS, TOUR_STEPS, type TourStep } from './tourSteps';
++import './onboardingTour.css';
++
++// src/components/onboarding/OnboardingTour.tsx
++// The spotlight overlay: dims the app, rings the element a step points at (when it is on screen)
++// and shows a card with previous / next / skip. Actions of a step (open a view or settings page) run
++// when the step becomes current; finishing or skipping records the tour as seen.
++
++type Box = { x: number; y: number; w: number; h: number };
++type Placement = { left: number; top: number };
++
++const SPOT_PAD = 8;
++const CARD_MARGIN = 12;
++const CARD_GAP = 14;
++
++const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
++
++/** The padded spotlight box of an element, or null when it has no usable size or fills the screen. */
++const boxOf = (el: Element): Box | null => {
++    let rect: DOMRect;
++    try {
++        rect = el.getBoundingClientRect();
++    } catch {
++        return null;
++    }
++    if (rect.width < 8 || rect.height < 8) return null;
++    const vw = window.innerWidth;
++    const vh = window.innerHeight;
++    if (rect.left > vw || rect.top > vh || rect.right < 0 || rect.bottom < 0) return null;
++    if (rect.width > vw * 0.92 && rect.height > vh * 0.72) return null;
++    const x = clamp(rect.left - SPOT_PAD, 4, Math.max(4, vw - 8));
++    const y = clamp(rect.top - SPOT_PAD, 4, Math.max(4, vh - 8));
++    const w = clamp(rect.width + SPOT_PAD * 2, 8, vw - x - 4);
++    const h = clamp(rect.height + SPOT_PAD * 2, 8, vh - y - 4);
++    return { x, y, w, h };
++};
++
++/** A spot candidate: real layout box, not hidden (display:none) and not a screen-filling container; off-screen rows stay so they can be scrolled into view. */
++const hasLayoutBox = (el: Element): boolean => {
++    try {
++        const rect = el.getBoundingClientRect();
++        if (rect.width < 8 || rect.height < 8) return false;
++        return !(rect.width > window.innerWidth * 0.92 && rect.height > window.innerHeight * 0.72);
++    } catch {
++        return false;
++    }
++};
++
++const findTarget = (step: TourStep): Element | null => {
++    for (const selector of step.targets ?? []) {
++        try {
++            const el = document.querySelector(selector);
++            if (el && hasLayoutBox(el)) return el;
++        } catch { /* ignore a selector the DOM does not accept */ }
++    }
++    return null;
++};
++
++const OnboardingTour: React.FC = () => {
++    const { t } = useTranslation();
++    const isOpen = useOnboardingTourStore(state => state.isOpen);
++    const stepIndex = useOnboardingTourStore(state => state.stepIndex);
++    const closeTour = useOnboardingTourStore(state => state.closeTour);
++    const setStepIndex = useOnboardingTourStore(state => state.setStepIndex);
++    const reducedMicro = useReducedMotionFor('uiMicroMotion');
++    const reducedOverlay = useReducedMotionFor('transitionOverlay');
++    const reduced = reducedMicro || reducedOverlay;
++
++    const safeIndex = clamp(stepIndex, 0, TOUR_STEPS.length - 1);
++    const step = TOUR_STEPS[safeIndex];
++    const total = TOUR_STEPS.length;
++
++    const [rect, setRect] = useState<Box | null>(null);
++    const [cardPos, setCardPos] = useState<Placement | null>(null);
++    const [viewportTick, setViewportTick] = useState(0);
++    const cardRef = useRef<HTMLDivElement>(null);
++    const targetRef = useRef<Element | null>(null);
++
++    // Actions + measuring. Every step change resets the spotlight, performs the step's navigation
++    // (settings page / app view), then polls for its anchor until the layout stops moving.
++    useEffect(() => {
++        if (!isOpen) return;
++        let cancelled = false;
++        targetRef.current = null;
++        setRect(null);
++
++        const settingsStore = useSettingsModalStore.getState();
++        const modal = settingsStore.settingsModalState;
++        if (step.settings) {
++            if (!modal.isOpen || modal.initialSubview !== step.settings) {
++                settingsStore.openSettings('options', step.settings);
++            }
++        } else if (modal.isOpen) {
++            settingsStore.closeSettings();
++        }
++        if (step.view === 'player') tourNavigate.player();
++        else if (step.view === 'home') tourNavigate.home();
++
++        const started = performance.now();
++        let raf = 0;
++        let lastKey = '';
++        let stable = 0;
++        let scrolledAt = 0;
++
++        const tick = () => {
++            if (cancelled) return;
++            const now = performance.now();
++            if (!targetRef.current) {
++                targetRef.current = findTarget(step);
++                if (targetRef.current) {
++                    try {
++                        targetRef.current.scrollIntoView({
++                            block: 'center',
++                            inline: 'nearest',
++                            behavior: reduced ? 'auto' : 'smooth',
++                        });
++                    } catch { /* ignore */ }
++                    scrolledAt = now;
++                }
++            }
++            const el = targetRef.current;
++            if (el) {
++                const box = boxOf(el);
++                if (box) {
++                    const key = `${Math.round(box.x)},${Math.round(box.y)},${Math.round(box.w)},${Math.round(box.h)}`;
++                    if (key === lastKey) stable += 1;
++                    else { lastKey = key; stable = 0; }
++                    const settled = now - scrolledAt >= (reduced ? 40 : 280);
++                    if ((stable >= 2 && settled) || now - started > 2000) {
++                        setRect(box);
++                        return;
++                    }
++                } else if (now - started > 2500) {
++                    // Found in the DOM but never measurable on screen (clipped / hidden container): fall back to a centred card.
++                    setRect(null);
++                    return;
++                }
++            } else if (!step.targets || !step.targets.length || now - started > 1500) {
++                setRect(null);
++                return;
++            }
++            raf = requestAnimationFrame(tick);
++        };
++        raf = requestAnimationFrame(tick);
++        return () => {
++            cancelled = true;
++            cancelAnimationFrame(raf);
++        };
++    }, [isOpen, stepIndex, step, reduced]);
++
++    // Keep the spotlight glued to its anchor when the viewport changes.
++    useEffect(() => {
++        if (!isOpen) return;
++        const onResize = () => {
++            setViewportTick(value => value + 1);
++            const el = targetRef.current;
++            setRect(el ? boxOf(el) : null);
++        };
++        window.addEventListener('resize', onResize);
++        window.addEventListener('orientationchange', onResize);
++        return () => {
++            window.removeEventListener('resize', onResize);
++            window.removeEventListener('orientationchange', onResize);
++        };
++    }, [isOpen]);
++
++    // Place the card under the spot, or over it when there is no room, always inside the viewport.
++    useLayoutEffect(() => {
++        if (!isOpen) return;
++        const card = cardRef.current;
++        if (!card) return;
++        const vw = window.innerWidth;
++        const vh = window.innerHeight;
++        const width = card.offsetWidth || Math.min(360, vw - 24);
++        const height = card.offsetHeight || 220;
++        let left: number;
++        let top: number;
++        if (rect) {
++            left = clamp(rect.x + rect.w / 2 - width / 2, CARD_MARGIN, Math.max(CARD_MARGIN, vw - width - CARD_MARGIN));
++            const below = rect.y + rect.h + CARD_GAP;
++            const above = rect.y - height - CARD_GAP;
++            if (below + height <= vh - CARD_MARGIN) top = below;
++            else if (above >= CARD_MARGIN) top = above;
++            else top = clamp(vh - height - CARD_MARGIN, CARD_MARGIN, Math.max(CARD_MARGIN, vh - height - CARD_MARGIN));
++        } else {
++            left = Math.max(CARD_MARGIN, (vw - width) / 2);
++            top = Math.max(CARD_MARGIN, (vh - height) / 2);
++        }
++        setCardPos(prev => (
++            prev && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.top - top) < 0.5 ? prev : { left, top }
++        ));
++    }, [isOpen, stepIndex, rect, viewportTick]);
++
++    const finish = useCallback(() => {
++        markOnboardingTourDone();
++        const settingsStore = useSettingsModalStore.getState();
++        if (settingsStore.settingsModalState.isOpen) settingsStore.closeSettings();
++        if (useAppViewStore.getState().view === 'player') tourNavigate.home();
++        closeTour();
++    }, [closeTour]);
++
++    const goNext = useCallback(() => {
++        if (stepIndex >= TOUR_STEPS.length - 1) {
++            finish();
++            return;
++        }
++        setStepIndex(stepIndex + 1);
++    }, [stepIndex, setStepIndex, finish]);
++
++    const goPrev = useCallback(() => {
++        if (stepIndex > 0) setStepIndex(stepIndex - 1);
++    }, [stepIndex, setStepIndex]);
++
++    useEffect(() => {
++        if (!isOpen) return;
++        const onKeyDown = (event: KeyboardEvent) => {
++            const key = event.key;
++            if (key !== 'Escape' && key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'Enter') return;
++            if (key === 'Enter' && event.target instanceof Element && event.target.closest('[data-tour-action]')) return;
++            event.preventDefault();
++            event.stopPropagation();
++            if (key === 'Escape') finish();
++            else if (key === 'ArrowLeft') goPrev();
++            else goNext();
++        };
++        document.addEventListener('keydown', onKeyDown, true);
++        return () => document.removeEventListener('keydown', onKeyDown, true);
++    }, [isOpen, finish, goPrev, goNext]);
++
++    if (!isOpen) return null;
++
++    const Icon = TOUR_ICONS[step.icon];
++    const isLast = safeIndex === total - 1;
++    const nextLabel = isLast
++        ? t('options.onboardingTourFinish')
++        : safeIndex === 0 ? t('options.onboardingTourStart') : t('options.onboardingTourNext');
++
++    return createPortal(
++        <div
++            className="folia-tour-root"
++            data-testid="onboarding-tour"
++            data-step={step.id}
++            data-step-index={safeIndex}
++            role="dialog"
++            aria-modal="true"
++            aria-label={t('options.onboardingTourLabel')}
++            onPointerDown={event => event.stopPropagation()}
++            onClick={event => event.stopPropagation()}
++        >
++            <div
++                className="folia-tour-backdrop"
++                data-testid="onboarding-tour-backdrop"
++                style={{ opacity: rect ? 0 : 1 }}
++            />
++            {rect && (
++                <div
++                    className="folia-tour-spot"
++                    data-testid="onboarding-tour-spot"
++                    style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
++                />
++            )}
++            <div
++                ref={cardRef}
++                className="folia-tour-card"
++                data-testid="onboarding-tour-card"
++                style={{
++                    left: cardPos ? cardPos.left : '50%',
++                    top: cardPos ? cardPos.top : '50%',
++                    opacity: cardPos ? 1 : 0,
++                    transform: cardPos ? undefined : 'translate(-50%, -50%)',
++                }}
++            >
++                <div key={step.id} className="folia-tour-card-in">
++                    <div className="folia-tour-progress" aria-hidden="true">
++                        <i style={{ width: `${((safeIndex + 1) / total) * 100}%` }} />
++                    </div>
++                    <div className="folia-tour-head">
++                        <span className="folia-tour-icon"><Icon size={18} /></span>
++                        <span className="folia-tour-count">
++                            {t('options.onboardingTourStep', { current: safeIndex + 1, total })}
++                        </span>
++                        <button type="button" className="folia-tour-skip" data-tour-action="skip" onClick={finish}>
++                            {t('options.onboardingTourSkip')}
++                        </button>
++                    </div>
++                    <h3 className="folia-tour-title">{t(step.titleKey)}</h3>
++                    <p className="folia-tour-body">{t(step.bodyKey)}</p>
++                    <div className="folia-tour-actions">
++                        <div className="folia-tour-dots" aria-hidden="true">
++                            {TOUR_STEPS.map((item, index) => (
++                                <span
++                                    key={item.id}
++                                    className={`folia-tour-dot${index === safeIndex ? ' is-active' : ''}`}
++                                />
++                            ))}
++                        </div>
++                        <div className="folia-tour-buttons">
++                            {safeIndex > 0 && (
++                                <button type="button" className="folia-tour-btn" data-tour-action="prev" onClick={goPrev}>
++                                    {t('options.onboardingTourPrev')}
++                                </button>
++                            )}
++                            <button
++                                type="button"
++                                className="folia-tour-btn folia-tour-btn-primary"
++                                data-tour-action="next"
++                                onClick={goNext}
++                            >
++                                {nextLabel}
++                            </button>
++                        </div>
++                    </div>
++                </div>
++            </div>
++        </div>,
++        document.body,
++    );
++};
++
++export default OnboardingTour;
+diff --git a/src/components/onboarding/OnboardingTourHost.tsx b/src/components/onboarding/OnboardingTourHost.tsx
+new file mode 100644
+index 000000000..b94f27041
+--- /dev/null
++++ b/src/components/onboarding/OnboardingTourHost.tsx
+@@ -0,0 +1,57 @@
++import React, { useEffect } from 'react';
++import { skipsStartupExperience } from '../../dev/devLaunchFlags';
++import { useOnboardingTourStore, openOnboardingTour } from '../../stores/useOnboardingTourStore';
++import { useSettingsModalStore } from '../../stores/useSettingsModalStore';
++import { hasSeenOnboardingTour } from './onboardingPrefs';
++import OnboardingTour from './OnboardingTour';
++
++// src/components/onboarding/OnboardingTourHost.tsx
++// First-run host of the tour: once the app surface is on screen and no other startup dialog is up,
++// opens the tour by itself — unless it was already finished or skipped on this install.
++
++const BLOCKING_SELECTOR = '[data-testid="ponder-onboarding"], [data-onboarding-page], .st-window';
++
++const isBlocked = (): boolean => {
++    try {
++        if (document.querySelector(BLOCKING_SELECTOR)) return true;
++    } catch { /* ignore */ }
++    const settings = useSettingsModalStore.getState();
++    return settings.settingsModalState.isOpen || settings.isUserGuideModalOpen;
++};
++
++const isAppSurfaceReady = (): boolean => {
++    try {
++        return Boolean(document.querySelector(
++            '[data-wall-handoff-layer="home"], [data-testid="player-visual-surface"], [data-testid="unified-panel-surface"]',
++        ));
++    } catch {
++        return false;
++    }
++};
++
++const OnboardingTourHost: React.FC = () => {
++    const isOpen = useOnboardingTourStore(state => state.isOpen);
++    useEffect(() => {
++        if (isOpen || skipsStartupExperience || hasSeenOnboardingTour()) return;
++        let readySince = 0;
++        const timer = window.setInterval(() => {
++            if (useOnboardingTourStore.getState().isOpen) return;
++            if (isBlocked() || !isAppSurfaceReady()) {
++                readySince = 0;
++                return;
++            }
++            if (!readySince) {
++                readySince = Date.now();
++                return;
++            }
++            if (Date.now() - readySince >= 900) {
++                readySince = 0;
++                openOnboardingTour('first-run');
++            }
++        }, 350);
++        return () => window.clearInterval(timer);
++    }, [isOpen]);
++    return isOpen ? <OnboardingTour /> : null;
++};
++
++export default OnboardingTourHost;
+diff --git a/src/components/onboarding/onboardingPrefs.ts b/src/components/onboarding/onboardingPrefs.ts
+new file mode 100644
+index 000000000..f05bea1cd
+--- /dev/null
++++ b/src/components/onboarding/onboardingPrefs.ts
+@@ -0,0 +1,28 @@
++import { androidPref, isAndroidApp, setAndroidPref } from '../../utils/platform';
++
++// src/components/onboarding/onboardingPrefs.ts
++// Where "the onboarding tour has been seen" lives: Android SharedPreferences first, localStorage otherwise.
++
++const TOUR_DONE_ANDROID_KEY = 'onboarding_tour_done';
++const TOUR_DONE_WEB_KEY = 'folia_onboarding_tour_done';
++
++/** True once the first-run tour was finished or skipped. */
++export const hasSeenOnboardingTour = (): boolean => {
++    if (isAndroidApp()) return androidPref(TOUR_DONE_ANDROID_KEY) === '1';
++    try {
++        return localStorage.getItem(TOUR_DONE_WEB_KEY) === '1';
++    } catch {
++        return true;
++    }
++};
++
++/** Records that the tour is done so it never opens by itself again. */
++export const markOnboardingTourDone = (): void => {
++    if (isAndroidApp()) {
++        setAndroidPref(TOUR_DONE_ANDROID_KEY, '1');
++        return;
++    }
++    try {
++        localStorage.setItem(TOUR_DONE_WEB_KEY, '1');
++    } catch { /* ignore */ }
++};
+diff --git a/src/components/onboarding/onboardingTour.css b/src/components/onboarding/onboardingTour.css
+new file mode 100644
+index 000000000..5b4699361
+--- /dev/null
++++ b/src/components/onboarding/onboardingTour.css
+@@ -0,0 +1,270 @@
++/* src/components/onboarding/onboardingTour.css
++   Spotlight tour overlay: ring cut-out, breathing ring, glass card that glides between steps.
++   Every transition/animation is switched off for the uiMicroMotion / transitionOverlay reduce-motion surfaces. */
++
++.folia-tour-root {
++    --tour-accent: var(--text-accent, #ff6b3d);
++    --tour-on-accent: var(--text-on-accent, #ffffff);
++    position: fixed;
++    inset: 0;
++    z-index: 2147483500;
++    pointer-events: auto;
++    font-family: inherit;
++    -webkit-tap-highlight-color: transparent;
++}
++
++.folia-tour-backdrop {
++    position: absolute;
++    inset: 0;
++    background: rgba(8, 8, 12, 0.74);
++    opacity: 1;
++    transition: opacity 0.28s ease;
++}
++
++.folia-tour-spot {
++    position: fixed;
++    border-radius: 18px;
++    pointer-events: none;
++    box-shadow:
++        0 0 0 9999px rgba(8, 8, 12, 0.74),
++        0 0 0 2px var(--tour-accent),
++        0 0 0 6px rgba(255, 255, 255, 0.16);
++    transition:
++        left 0.42s cubic-bezier(0.22, 1, 0.36, 1),
++        top 0.42s cubic-bezier(0.22, 1, 0.36, 1),
++        width 0.42s cubic-bezier(0.22, 1, 0.36, 1),
++        height 0.42s cubic-bezier(0.22, 1, 0.36, 1),
++        opacity 0.24s ease;
++}
++
++.folia-tour-spot::after {
++    content: '';
++    position: absolute;
++    inset: -5px;
++    border-radius: 22px;
++    border: 2px solid var(--tour-accent);
++    opacity: 0;
++    animation: folia-tour-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
++}
++
++@keyframes folia-tour-pulse {
++    0% { opacity: 0.75; transform: scale(1); }
++    70% { opacity: 0; transform: scale(1.06); }
++    100% { opacity: 0; transform: scale(1.06); }
++}
++
++.folia-tour-card {
++    position: fixed;
++    width: min(360px, calc(100vw - 24px));
++    box-sizing: border-box;
++    padding: 16px 16px 14px;
++    border-radius: 22px;
++    color: #ffffff;
++    background: rgba(22, 22, 28, 0.94);
++    border: 1px solid rgba(255, 255, 255, 0.1);
++    box-shadow:
++        0 22px 60px rgba(0, 0, 0, 0.48),
++        inset 0 1px 0 rgba(255, 255, 255, 0.08);
++    backdrop-filter: blur(18px) saturate(1.2);
++    -webkit-backdrop-filter: blur(18px) saturate(1.2);
++    transition: left 0.42s cubic-bezier(0.22, 1, 0.36, 1), top 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
++}
++
++.folia-tour-card-in {
++    animation: folia-tour-card-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
++}
++
++@keyframes folia-tour-card-in {
++    from { opacity: 0; transform: translateY(14px) scale(0.97); }
++    to { opacity: 1; transform: none; }
++}
++
++.folia-tour-progress {
++    height: 3px;
++    border-radius: 2px;
++    background: rgba(255, 255, 255, 0.12);
++    overflow: hidden;
++    margin-bottom: 14px;
++}
++
++.folia-tour-progress > i {
++    display: block;
++    height: 100%;
++    border-radius: 2px;
++    background: var(--tour-accent);
++    transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
++}
++
++.folia-tour-head {
++    display: flex;
++    align-items: center;
++    gap: 10px;
++    margin-bottom: 12px;
++}
++
++.folia-tour-icon {
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    width: 34px;
++    height: 34px;
++    border-radius: 12px;
++    flex: none;
++    color: var(--tour-accent);
++    background: rgba(255, 255, 255, 0.09);
++    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
++}
++
++.folia-tour-count {
++    flex: 1;
++    min-width: 0;
++    font-size: 12px;
++    line-height: 16px;
++    letter-spacing: 0.02em;
++    color: rgba(255, 255, 255, 0.55);
++    font-variant-numeric: tabular-nums;
++}
++
++.folia-tour-skip {
++    flex: none;
++    appearance: none;
++    border: none;
++    background: transparent;
++    color: rgba(255, 255, 255, 0.62);
++    font: inherit;
++    font-size: 12px;
++    line-height: 16px;
++    padding: 5px 8px;
++    border-radius: 8px;
++    cursor: pointer;
++    transition: color 0.15s ease, background 0.15s ease;
++}
++
++.folia-tour-skip:hover {
++    color: #ffffff;
++    background: rgba(255, 255, 255, 0.08);
++}
++
++.folia-tour-title {
++    margin: 0 0 6px;
++    font-size: 17px;
++    line-height: 1.35;
++    font-weight: 700;
++    letter-spacing: 0.01em;
++}
++
++.folia-tour-body {
++    margin: 0;
++    font-size: 13.5px;
++    line-height: 1.65;
++    color: rgba(255, 255, 255, 0.78);
++    letter-spacing: 0.01em;
++    white-space: pre-line;
++}
++
++.folia-tour-actions {
++    display: flex;
++    align-items: center;
++    gap: 10px;
++    margin-top: 16px;
++}
++
++.folia-tour-dots {
++    display: flex;
++    align-items: center;
++    gap: 5px;
++    flex: 1;
++    min-width: 0;
++    overflow: hidden;
++}
++
++.folia-tour-dot {
++    width: 6px;
++    height: 6px;
++    flex: none;
++    border-radius: 3px;
++    background: rgba(255, 255, 255, 0.22);
++    transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
++}
++
++.folia-tour-dot.is-active {
++    width: 18px;
++    background: var(--tour-accent);
++}
++
++.folia-tour-buttons {
++    display: flex;
++    align-items: center;
++    gap: 8px;
++    flex: none;
++}
++
++.folia-tour-btn {
++    appearance: none;
++    height: 36px;
++    padding: 0 14px;
++    border-radius: 999px;
++    border: 1px solid rgba(255, 255, 255, 0.16);
++    background: rgba(255, 255, 255, 0.08);
++    color: #ffffff;
++    font: inherit;
++    font-size: 13px;
++    font-weight: 600;
++    line-height: 1;
++    cursor: pointer;
++    white-space: nowrap;
++    transition: background 0.15s ease, border-color 0.15s ease, scale 0.15s cubic-bezier(0.22, 1, 0.36, 1);
++}
++
++.folia-tour-btn:hover {
++    background: rgba(255, 255, 255, 0.14);
++}
++
++.folia-tour-btn:active {
++    scale: 0.95;
++}
++
++.folia-tour-btn-primary {
++    background: var(--tour-accent);
++    border-color: transparent;
++    color: var(--tour-on-accent);
++    font-weight: 700;
++}
++
++.folia-tour-btn-primary:hover {
++    background: var(--tour-accent);
++    filter: brightness(1.08);
++}
++
++.folia-tour-btn:focus-visible,
++.folia-tour-skip:focus-visible {
++    outline: 2px solid var(--tour-accent);
++    outline-offset: 2px;
++}
++
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-spot,
++:root[data-reduce-motion~='transitionOverlay'] .folia-tour-spot,
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-card,
++:root[data-reduce-motion~='transitionOverlay'] .folia-tour-card,
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-backdrop,
++:root[data-reduce-motion~='transitionOverlay'] .folia-tour-backdrop,
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-progress > i,
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-dot,
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-btn {
++    transition: none;
++}
++
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-card-in,
++:root[data-reduce-motion~='transitionOverlay'] .folia-tour-card-in,
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-spot::after,
++:root[data-reduce-motion~='transitionOverlay'] .folia-tour-spot::after {
++    animation: none;
++}
++
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-spot::after {
++    opacity: 0.4;
++}
++
++:root[data-reduce-motion~='uiMicroMotion'] .folia-tour-btn:active {
++    scale: none;
++}
+diff --git a/src/components/onboarding/tourNavigation.ts b/src/components/onboarding/tourNavigation.ts
+new file mode 100644
+index 000000000..be5023d3f
+--- /dev/null
++++ b/src/components/onboarding/tourNavigation.ts
+@@ -0,0 +1,32 @@
++import { useEffect } from 'react';
++
++// src/components/onboarding/tourNavigation.ts
++// Lets the tour ask for a view change without reaching into App's navigation hook: App registers its
++// own navigateToHome / navigateToPlayer here once, the tour only calls these two wrappers.
++
++type TourNavigation = {
++    home: () => void;
++    player: () => void;
++};
++
++let registered: TourNavigation | null = null;
++
++export const tourNavigate: TourNavigation = {
++    home: () => { try { registered?.home(); } catch { /* ignore */ } },
++    player: () => { try { registered?.player(); } catch { /* ignore */ } },
++};
++
++export const registerTourNavigation = (navigation: TourNavigation | null): void => {
++    registered = navigation;
++};
++
++/** Called once from App with the navigation callbacks it already has. */
++export const useRegisterTourNavigation = (navigation: TourNavigation): void => {
++    const { home, player } = navigation;
++    useEffect(() => {
++        registerTourNavigation({ home, player });
++        return () => {
++            if (registered?.home === home && registered?.player === player) registered = null;
++        };
++    }, [home, player]);
++};
+diff --git a/src/components/onboarding/tourSteps.ts b/src/components/onboarding/tourSteps.ts
+new file mode 100644
+index 000000000..846d3d069
+--- /dev/null
++++ b/src/components/onboarding/tourSteps.ts
+@@ -0,0 +1,167 @@
++import type { LucideIcon } from 'lucide-react';
++import {
++    BatteryCharging,
++    Captions,
++    Disc3,
++    Hand,
++    LayoutGrid,
++    Library,
++    PartyPopper,
++    Search,
++    Settings,
++    SlidersHorizontal,
++    Smartphone,
++    Sparkles,
++    Vibrate,
++    WandSparkles,
++} from 'lucide-react';
++import type { SettingsSubviewId } from '../../stores/useSettingsModalStore';
++
++// src/components/onboarding/tourSteps.ts
++// The script of the first-run tour: every step names a spot on screen to light up (when it exists)
++// or stands as a centred card, and optionally which view or settings page it needs first.
++
++export type TourStepIcon =
++    | 'sparkles' | 'library' | 'search' | 'layout' | 'settings' | 'sliders' | 'captions' | 'hand'
++    | 'battery' | 'vibrate' | 'wand' | 'disc' | 'smartphone' | 'party';
++
++export const TOUR_ICONS: Record<TourStepIcon, LucideIcon> = {
++    sparkles: Sparkles,
++    library: Library,
++    search: Search,
++    layout: LayoutGrid,
++    settings: Settings,
++    sliders: SlidersHorizontal,
++    captions: Captions,
++    hand: Hand,
++    battery: BatteryCharging,
++    vibrate: Vibrate,
++    wand: WandSparkles,
++    disc: Disc3,
++    smartphone: Smartphone,
++    party: PartyPopper,
++};
++
++export type TourStep = {
++    id: string;
++    icon: TourStepIcon;
++    titleKey: string;
++    bodyKey: string;
++    /** Which app view must be showing for this step, if any. */
++    view?: 'home' | 'player';
++    /** Settings subview opened for this step; without it the settings dialog is closed. */
++    settings?: SettingsSubviewId;
++    /** Candidate anchor selectors, first one found and on screen wins; none → centred card. */
++    targets?: string[];
++};
++
++export const TOUR_STEPS: TourStep[] = [
++    {
++        id: 'welcome',
++        icon: 'sparkles',
++        titleKey: 'options.onboardingTourWelcomeTitle',
++        bodyKey: 'options.onboardingTourWelcomeBody',
++    },
++    {
++        id: 'home',
++        icon: 'library',
++        view: 'home',
++        targets: ['[data-wall-handoff-layer="home"] [data-grid3d-slider]', '[data-grid3d-slider]', '[data-wall-handoff-layer="home"]'],
++        titleKey: 'options.onboardingTourHomeTitle',
++        bodyKey: 'options.onboardingTourHomeBody',
++    },
++    {
++        id: 'search',
++        icon: 'search',
++        view: 'home',
++        targets: ['[data-testid="home-search-toggle"]'],
++        titleKey: 'options.onboardingTourSearchTitle',
++        bodyKey: 'options.onboardingTourSearchBody',
++    },
++    {
++        id: 'views',
++        icon: 'layout',
++        view: 'home',
++        targets: ['[data-testid="home-lattice-pill"]'],
++        titleKey: 'options.onboardingTourViewsTitle',
++        bodyKey: 'options.onboardingTourViewsBody',
++    },
++    {
++        id: 'settings-entry',
++        icon: 'settings',
++        view: 'home',
++        targets: ['button[title="设置"]', 'button[aria-label="设置"]', 'button[title="Settings"]', 'button[aria-label="Options"]'],
++        titleKey: 'options.onboardingTourSettingsEntryTitle',
++        bodyKey: 'options.onboardingTourSettingsEntryBody',
++    },
++    {
++        id: 'settings-overview',
++        icon: 'sliders',
++        settings: 'playback',
++        targets: ['.st-window [data-testid="settings-nav-toggle"]', '.st-window aside nav', '.st-window aside', '.st-window'],
++        titleKey: 'options.onboardingTourSettingsOverviewTitle',
++        bodyKey: 'options.onboardingTourSettingsOverviewBody',
++    },
++    {
++        id: 'settings-desktop-lyrics',
++        icon: 'captions',
++        settings: 'playback',
++        targets: ['[data-settings-row="androidLyricsOverlay"]'],
++        titleKey: 'options.onboardingTourDesktopLyricsTitle',
++        bodyKey: 'options.onboardingTourDesktopLyricsBody',
++    },
++    {
++        id: 'settings-gestures',
++        icon: 'hand',
++        settings: 'playback',
++        targets: ['[data-settings-row="androidPlayerGestures"]'],
++        titleKey: 'options.onboardingTourGesturesTitle',
++        bodyKey: 'options.onboardingTourGesturesBody',
++    },
++    {
++        id: 'settings-battery',
++        icon: 'battery',
++        settings: 'playback',
++        targets: ['[data-settings-row="androidBatteryOptimization"]', '[data-settings-row="androidKeepScreenOn"]'],
++        titleKey: 'options.onboardingTourBatteryTitle',
++        bodyKey: 'options.onboardingTourBatteryBody',
++    },
++    {
++        id: 'settings-haptic',
++        icon: 'vibrate',
++        settings: 'playback',
++        targets: ['[data-settings-row="androidHapticFeedback"]'],
++        titleKey: 'options.onboardingTourHapticTitle',
++        bodyKey: 'options.onboardingTourHapticBody',
++    },
++    {
++        id: 'settings-motion',
++        icon: 'wand',
++        settings: 'graphics',
++        targets: ['[data-settings-row="reduceMotionUiMicroMotion"]'],
++        titleKey: 'options.onboardingTourMotionTitle',
++        bodyKey: 'options.onboardingTourMotionBody',
++    },
++    {
++        id: 'player',
++        icon: 'disc',
++        view: 'player',
++        targets: ['[data-testid="unified-panel-surface"]', '[data-testid="panel-toggle"]', '[data-testid="player-visual-surface"]'],
++        titleKey: 'options.onboardingTourPlayerTitle',
++        bodyKey: 'options.onboardingTourPlayerBody',
++    },
++    {
++        id: 'player-gestures',
++        icon: 'smartphone',
++        view: 'player',
++        titleKey: 'options.onboardingTourPlayerGesturesTitle',
++        bodyKey: 'options.onboardingTourPlayerGesturesBody',
++    },
++    {
++        id: 'done',
++        icon: 'party',
++        view: 'home',
++        titleKey: 'options.onboardingTourDoneTitle',
++        bodyKey: 'options.onboardingTourDoneBody',
++    },
++];
 diff --git a/src/components/panelTab/SourceTab.tsx b/src/components/panelTab/SourceTab.tsx
-index 5e8a0587..caeeb31f 100644
+index 5e8a05874..d1afbf60c 100644
 --- a/src/components/panelTab/SourceTab.tsx
 +++ b/src/components/panelTab/SourceTab.tsx
 @@ -11,6 +11,10 @@ import { PanelButton } from './shell/PanelButton';
@@ -2294,19 +3367,24 @@ index 5e8a0587..caeeb31f 100644
  import { PanelRow } from './shell/PanelRow';
  import { Segments } from './shell/Segments';
 +import { Toggle } from '../modal/settings/kit';
-+import { isAndroidApp } from '../../utils/platform';
++import { androidPref, isAndroidApp, setAndroidPref } from '../../utils/platform';
 +import { androidLyricsOverlayBridge, useLyricsOverlayEnabled } from '../../hooks/useAndroidLyricsOverlay';
 +import { setStatusMessage } from '../../stores/useStatusMessageStore';
  
  // src/components/panelTab/SourceTab.tsx
  // The panel tab that follows the playing song, as one layout for every kind of song, in groups by
-@@ -72,9 +76,33 @@ export const SourceTab = <K extends string>({
+@@ -72,9 +76,43 @@ export const SourceTab = <K extends string>({
      isDaylight,
  }: SourceTabProps<K>): React.ReactElement => {
      const { t } = useTranslation();
 +    // Folia Android: the desktop-lyrics overlay switch lives in the player's 歌词 tab, so it can be
 +    // toggled right where the lyrics are; the capsule / notification action drives the same state.
 +    const [overlayOn, toggleOverlay] = useLyricsOverlayEnabled();
++    const [overlayLocked, setOverlayLocked] = React.useState<boolean>(() => androidPref('lyrics_overlay_locked') === '1');
++    const handleOverlayLockToggle = (next: boolean) => {
++        setOverlayLocked(next);
++        setAndroidPref('lyrics_overlay_locked', next ? '1' : '0');
++    };
 +    const handleOverlayToggle = (next: boolean) => {
 +        if (next) {
 +            try {
@@ -2328,6 +3406,11 @@ index 5e8a0587..caeeb31f 100644
 +                    <PanelRow label={t('options.androidLyricsOverlay')} hint={t('options.androidLyricsPanelHint')}>
 +                        <Toggle checked={overlayOn} onChange={handleOverlayToggle} />
 +                    </PanelRow>
++                    {overlayOn && (
++                        <PanelRow label={t('options.androidLyricsLock')} hint={t('options.androidLyricsLockPanelHint')}>
++                            <Toggle checked={overlayLocked} onChange={handleOverlayLockToggle} />
++                        </PanelRow>
++                    )}
 +                    <GroupLine />
 +                </>
 +            )}
@@ -2335,7 +3418,7 @@ index 5e8a0587..caeeb31f 100644
                  {onClearLyrics && (
                      <PanelIconButton size="s" label={t('localMusic.delete')} onClick={onClearLyrics}>
 diff --git a/src/components/panelTab/shell/PanelShell.tsx b/src/components/panelTab/shell/PanelShell.tsx
-index 229961af..6a3c1031 100644
+index 229961afc..6a3c1031e 100644
 --- a/src/components/panelTab/shell/PanelShell.tsx
 +++ b/src/components/panelTab/shell/PanelShell.tsx
 @@ -18,11 +18,11 @@ import { useBottomDockStore, useIsDockCompactWithCapsule } from '../../../stores
@@ -2362,7 +3445,7 @@ index 229961af..6a3c1031 100644
                  ...panelTokens(isDaylight, theme, reduced),
                  '--pn-under': `${underPx}px`,
 diff --git a/src/components/shared/CustomSelect.tsx b/src/components/shared/CustomSelect.tsx
-index ed0da07e..3d9ca12a 100644
+index ed0da07ed..3d9ca12ac 100644
 --- a/src/components/shared/CustomSelect.tsx
 +++ b/src/components/shared/CustomSelect.tsx
 @@ -233,7 +233,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
@@ -2375,7 +3458,7 @@ index ed0da07e..3d9ca12a 100644
      const triggerInlineStyle: React.CSSProperties = compact
          ? { color: 'var(--text-primary)' }
 diff --git a/src/components/shared/CustomSelectMenu.tsx b/src/components/shared/CustomSelectMenu.tsx
-index d915c54e..661475c7 100644
+index d915c54ea..661475c7c 100644
 --- a/src/components/shared/CustomSelectMenu.tsx
 +++ b/src/components/shared/CustomSelectMenu.tsx
 @@ -77,7 +77,7 @@ const OPTION_ROW_GAP = 2;
@@ -2406,7 +3489,7 @@ index d915c54e..661475c7 100644
              role="listbox"
              aria-label={ariaLabel}
 diff --git a/src/components/shared/Sheet.tsx b/src/components/shared/Sheet.tsx
-index 651e9348..30923dde 100644
+index 651e9348e..30923ddef 100644
 --- a/src/components/shared/Sheet.tsx
 +++ b/src/components/shared/Sheet.tsx
 @@ -335,7 +335,7 @@ const SheetFrame: React.FC<SheetFrameProps> = ({
@@ -2428,7 +3511,7 @@ index 651e9348..30923dde 100644
  const BUTTON_VARIANT_CLASS = {
      fill: 'bg-[var(--st-fill)] text-[color:var(--st-t1)] enabled:hover:bg-[var(--st-fill2)]',
 diff --git a/src/components/visualizer/videoLayer/VideoLayer.tsx b/src/components/visualizer/videoLayer/VideoLayer.tsx
-index 4d7bec8e..242da21d 100644
+index 4d7bec8eb..242da21d9 100644
 --- a/src/components/visualizer/videoLayer/VideoLayer.tsx
 +++ b/src/components/visualizer/videoLayer/VideoLayer.tsx
 @@ -1,40 +1,80 @@
@@ -2685,7 +3768,7 @@ index 4d7bec8e..242da21d 100644
  };
  
 diff --git a/src/components/wall/WallToolsQueueIslandHeader.tsx b/src/components/wall/WallToolsQueueIslandHeader.tsx
-index 977899cb..ac8ee794 100644
+index 977899cbd..ac8ee794b 100644
 --- a/src/components/wall/WallToolsQueueIslandHeader.tsx
 +++ b/src/components/wall/WallToolsQueueIslandHeader.tsx
 @@ -217,22 +217,6 @@ export function WallToolsQueueIslandHeader({ host, count, readOnly, canSave, ann
@@ -2713,7 +3796,7 @@ index 977899cb..ac8ee794 100644
                          ref={searchButtonRef}
 diff --git a/src/hooks/useAndroidExtras.ts b/src/hooks/useAndroidExtras.ts
 new file mode 100644
-index 00000000..f78584ca
+index 000000000..f78584ca4
 --- /dev/null
 +++ b/src/hooks/useAndroidExtras.ts
 @@ -0,0 +1,130 @@
@@ -2849,7 +3932,7 @@ index 00000000..f78584ca
 +};
 diff --git a/src/hooks/useAndroidLyricsOverlay.ts b/src/hooks/useAndroidLyricsOverlay.ts
 new file mode 100644
-index 00000000..098694d3
+index 000000000..098694d3c
 --- /dev/null
 +++ b/src/hooks/useAndroidLyricsOverlay.ts
 @@ -0,0 +1,58 @@
@@ -2913,20 +3996,22 @@ index 00000000..098694d3
 +};
 diff --git a/src/hooks/useAndroidPlayerGestures.ts b/src/hooks/useAndroidPlayerGestures.ts
 new file mode 100644
-index 00000000..07b11ce3
+index 000000000..136f40c12
 --- /dev/null
 +++ b/src/hooks/useAndroidPlayerGestures.ts
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,374 @@
 +// src/hooks/useAndroidPlayerGestures.ts
 +// Folia Android: touch gestures on the player (stage) page, active only while the app view is
 +// 'player'. A double tap anywhere outside controls toggles play/pause; a horizontal swipe to the
 +// left plays the next track and to the right the previous one. Touches that start on a button,
-+// link, input, slider, dialog or the settings window are left alone, and vertical drags / long
-+// presses are ignored (the page has its own scrolling and long-press behaviour).
++// link, input, slider, dialog or the settings window are left alone, and long presses are ignored.
++// A vertical drag adjusts the screen brightness on the left half and the media volume on the
++// right half, except when it starts inside a vertically scrollable container (lyric lists).
 +
 +import { useEffect, useRef } from 'react';
 +import { useAppViewStore } from '../stores/useAppViewStore';
 +import { androidPref } from '../utils/platform';
++import { readReducedMotion } from '../stores/useMotionSettingsStore';
 +
 +type AndroidPlayerGestureOptions = {
 +    onTogglePlay: () => void;
@@ -2952,7 +4037,160 @@ index 00000000..07b11ce3
 +/** A pointer holding still (or moving) longer than this is not a tap. */
 +const GESTURE_MAX_MS = 700;
 +
++type GestureBridge = {
++    getMediaVolume?: () => number;
++    setMediaVolume?: (percent: number) => void;
++    getBrightness?: () => number;
++    setBrightness?: (percent: number) => void;
++};
++
++type AxisKind = 'brightness' | 'volume';
++
 +type GestureSample = { x: number; y: number; t: number };
++
++type GestureSession = GestureSample & {
++    id: number;
++    mode: null | 'axis' | 'horizontal' | 'ignore';
++    kind?: AxisKind;
++    startValue?: number;
++    axisValue?: number;
++    ignoreVertical: boolean;
++};
++
++/** Vertical travel that starts an axis adjustment (brightness / volume). */
++const AXIS_START_PX = 18;
++/** Share of the screen height a full 0-100% adjustment takes. */
++const AXIS_FULL_TRAVEL_RATIO = 0.85;
++
++const gestureBridge = (): GestureBridge | undefined => {
++    if (typeof window === 'undefined') return undefined;
++    return (window as unknown as { FoliaAndroid?: GestureBridge }).FoliaAndroid;
++};
++
++/** True when the element sits inside a vertically scrollable container (lyric list, panel, ...). */
++const isInsideScrollable = (target: Element | null): boolean => {
++    let node: Element | null = target;
++    while (node && node !== document.body && node !== document.documentElement) {
++        try {
++            const overflowY = window.getComputedStyle(node).overflowY;
++            if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay')
++                && node.scrollHeight > node.clientHeight + 4) {
++                return true;
++            }
++        } catch { /* ignore */ }
++        node = node.parentElement;
++    }
++    return false;
++};
++
++const readAxisValue = (kind: AxisKind): number | null => {
++    try {
++        const bridge = gestureBridge();
++        const raw = kind === 'volume' ? bridge?.getMediaVolume?.() : bridge?.getBrightness?.();
++        if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
++            return Math.max(0, Math.min(100, Math.round(raw)));
++        }
++    } catch { /* ignore */ }
++    return null;
++};
++
++const applyAxisValue = (kind: AxisKind, value: number): void => {
++    try {
++        const bridge = gestureBridge();
++        if (kind === 'volume') bridge?.setMediaVolume?.(value);
++        else bridge?.setBrightness?.(value);
++    } catch { /* ignore */ }
++};
++
++const AXIS_LABEL: Record<AxisKind, string> = { brightness: '亮度', volume: '音量' };
++const OSD_ID = '__foliaGestureOsd';
++const OSD_ICONS: Record<AxisKind, string> = {
++    brightness: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
++    volume: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
++};
++
++/** Bumped on every show/hide so a pending fade-out of an older hide never lands on a newer show. */
++let osdHideToken = 0;
++
++/** The glass pill shown at the screen centre while dragging brightness or volume: icon, label, level bar. */
++const ensureOsd = (): HTMLDivElement | null => {
++    try {
++        let el = document.getElementById(OSD_ID) as HTMLDivElement | null;
++        if (el) return el;
++        el = document.createElement('div');
++        el.id = OSD_ID;
++        el.setAttribute('aria-hidden', 'true');
++        const calm = readReducedMotion('uiMicroMotion');
++        el.style.cssText = [
++            'position:fixed', 'left:50%', 'top:50%', 'transform:translate(-50%,-50%) scale(0.92)',
++            'z-index:2147483000', 'pointer-events:none', 'user-select:none', '-webkit-user-select:none',
++            'padding:9px 16px', 'border-radius:999px', 'background:rgba(20,20,24,0.72)',
++            'color:rgba(255,255,255,0.96)', 'font:600 14px/20px system-ui,-apple-system,sans-serif',
++            'letter-spacing:0.02em', 'font-variant-numeric:tabular-nums',
++            'box-shadow:0 10px 30px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.10)',
++            'backdrop-filter:blur(16px) saturate(1.2)', '-webkit-backdrop-filter:blur(16px) saturate(1.2)',
++            'opacity:0', 'display:none',
++            calm ? 'transition:none' : 'transition:opacity 0.18s ease, transform 0.24s cubic-bezier(0.22,1,0.36,1)',
++        ].join(';');
++        el.innerHTML = [
++            '<span data-osd-row style="display:flex;align-items:center;gap:8px">',
++            '<span data-osd-icon style="display:inline-flex;width:16px;height:16px;flex:none"></span>',
++            '<span data-osd-label></span>',
++            '<span data-osd-track style="display:inline-block;width:64px;height:4px;border-radius:2px;background:rgba(255,255,255,0.22);overflow:hidden">',
++            `<span data-osd-fill style="display:block;height:100%;width:0%;border-radius:2px;background:#fff${calm ? '' : ';transition:width 0.12s linear'}"></span>`,
++            '</span>',
++            '</span>',
++        ].join('');
++        (document.body || document.documentElement).appendChild(el);
++        return el;
++    } catch {
++        return null;
++    }
++};
++
++const showOsd = (kind: AxisKind, value: number): void => {
++    const el = ensureOsd();
++    if (!el) return;
++    osdHideToken += 1;
++    const clamped = Math.max(0, Math.min(100, value));
++    const text = `${AXIS_LABEL[kind]} ${value}%`;
++    const label = el.querySelector('[data-osd-label]');
++    if (label) label.textContent = text;
++    else el.textContent = text;
++    const icon = el.querySelector('[data-osd-icon]');
++    if (icon && icon.getAttribute('data-kind') !== kind) {
++        icon.innerHTML = OSD_ICONS[kind];
++        icon.setAttribute('data-kind', kind);
++    }
++    const fill = el.querySelector('[data-osd-fill]') as HTMLElement | null;
++    if (fill) fill.style.width = `${clamped}%`;
++    const first = el.style.display !== 'block';
++    el.style.display = 'block';
++    // One forced layout between display:block and the shown pose so the entrance transition plays.
++    if (first) void el.offsetWidth;
++    el.style.opacity = '1';
++    el.style.transform = 'translate(-50%,-50%) scale(1)';
++};
++
++const hideOsdSoon = (delayMs = 700): void => {
++    try {
++        const el = document.getElementById(OSD_ID) as HTMLDivElement | null;
++        if (!el) return;
++        osdHideToken += 1;
++        const token = osdHideToken;
++        window.setTimeout(() => {
++            try {
++                if (token !== osdHideToken) return;
++                el.style.opacity = '0';
++                el.style.transform = 'translate(-50%,-50%) scale(0.94)';
++                window.setTimeout(() => {
++                    if (token !== osdHideToken) return;
++                    el.style.display = 'none';
++                }, readReducedMotion('uiMicroMotion') ? 0 : 240);
++            } catch { /* ignore */ }
++        }, delayMs);
++    } catch { /* ignore */ }
++};
 +
 +export const useAndroidPlayerGestures = ({ onTogglePlay, onNext, onPrev }: AndroidPlayerGestureOptions) => {
 +    const handlersRef = useRef({ onTogglePlay, onNext, onPrev });
@@ -2961,7 +4199,7 @@ index 00000000..07b11ce3
 +
 +    useEffect(() => {
 +        if (view !== 'player') return undefined;
-+        let start: (GestureSample & { id: number }) | null = null;
++        let start: GestureSession | null = null;
 +        let lastTap: GestureSample | null = null;
 +        let lastTapTimer = 0;
 +
@@ -2995,13 +4233,84 @@ index 00000000..07b11ce3
 +                } catch { /* ignore */ }
 +            }
 +            const touch = event.touches[0];
-+            start = { x: touch.clientX, y: touch.clientY, t: Date.now(), id: touch.identifier };
++            start = {
++                x: touch.clientX,
++                y: touch.clientY,
++                t: Date.now(),
++                id: touch.identifier,
++                mode: null,
++                ignoreVertical: isInsideScrollable(target),
++            };
++        };
++
++        const onMove = (event: TouchEvent) => {
++            const from = start;
++            if (!from) return;
++            let touch: Touch | undefined;
++            try {
++                const active = Array.from(event.touches);
++                touch = active.find(t => t.identifier === from.id) ?? active[0];
++            } catch { touch = undefined; }
++            if (!touch) return;
++            const dx = touch.clientX - from.x;
++            const dy = touch.clientY - from.y;
++            if (from.mode === null) {
++                const ax = Math.abs(dx);
++                const ay = Math.abs(dy);
++                if (Math.max(ax, ay) < AXIS_START_PX) return;
++                if (ay > ax * 1.4) {
++                    if (from.ignoreVertical) {
++                        from.mode = 'ignore';
++                        return;
++                    }
++                    const kind: AxisKind = from.x < window.innerWidth / 2 ? 'brightness' : 'volume';
++                    const startValue = readAxisValue(kind);
++                    if (startValue === null) {
++                        from.mode = 'ignore';
++                        return;
++                    }
++                    from.mode = 'axis';
++                    from.kind = kind;
++                    from.startValue = startValue;
++                    from.axisValue = startValue;
++                    showOsd(kind, startValue);
++                } else if (ax > ay * 1.4) {
++                    from.mode = 'horizontal';
++                }
++                return;
++            }
++            if (from.mode !== 'axis' || !from.kind) return;
++            const span = Math.max(160, window.innerHeight * AXIS_FULL_TRAVEL_RATIO);
++            const delta = Math.round((-dy / span) * 100);
++            const next = Math.max(0, Math.min(100, (from.startValue ?? 0) + delta));
++            if (next !== from.axisValue) {
++                from.axisValue = next;
++                applyAxisValue(from.kind, next);
++                try {
++                    const w = window as unknown as {
++                        __foliaGestureAxis?: { kind: AxisKind; value: number };
++                        __foliaGestureAxes?: Array<{ kind: AxisKind; value: number }>;
++                    };
++                    w.__foliaGestureAxis = { kind: from.kind, value: next };
++                    w.__foliaGestureAxes = (w.__foliaGestureAxes || []).concat({ kind: from.kind, value: next }).slice(-30);
++                } catch { /* ignore */ }
++            }
++            showOsd(from.kind, next);
 +        };
 +
 +        const onEnd = (event: TouchEvent) => {
 +            const from = start;
 +            start = null;
 +            if (!from) return;
++            if (from.mode === 'axis') {
++                lastTap = null;
++                if (lastTapTimer) {
++                    window.clearTimeout(lastTapTimer);
++                    lastTapTimer = 0;
++                }
++                hideOsdSoon();
++                return;
++            }
 +            let touch: Touch | undefined;
 +            try {
 +                touch = Array.from(event.changedTouches).find(t => t.identifier === from.id) ?? event.changedTouches[0];
@@ -3048,22 +4357,153 @@ index 00000000..07b11ce3
 +        };
 +
 +        const onCancel = () => {
++            if (start && start.mode === 'axis') hideOsdSoon(0);
 +            start = null;
 +        };
 +
 +        document.addEventListener('touchstart', onStart, { passive: true, capture: true });
++        document.addEventListener('touchmove', onMove, { passive: true, capture: true });
 +        document.addEventListener('touchend', onEnd, { passive: true, capture: true });
 +        document.addEventListener('touchcancel', onCancel, { passive: true, capture: true });
 +        return () => {
 +            document.removeEventListener('touchstart', onStart, true);
++            document.removeEventListener('touchmove', onMove, true);
 +            document.removeEventListener('touchend', onEnd, true);
 +            document.removeEventListener('touchcancel', onCancel, true);
 +            if (lastTapTimer) window.clearTimeout(lastTapTimer);
 +        };
 +    }, [view]);
 +};
+diff --git a/src/hooks/useGlobalTouchFeedback.ts b/src/hooks/useGlobalTouchFeedback.ts
+new file mode 100644
+index 000000000..768ba284f
+--- /dev/null
++++ b/src/hooks/useGlobalTouchFeedback.ts
+@@ -0,0 +1,122 @@
++import { useEffect } from 'react';
++import { androidPref } from '../utils/platform';
++import { readReducedMotion } from '../stores/useMotionSettingsStore';
++import '../components/app/touch-feedback/touchFeedback.css';
++
++// src/hooks/useGlobalTouchFeedback.ts
++// One document-level listener for Android touch feedback: a short haptic tick (SharedPreferences
++// pref haptic_feedback, on unless set to '0') and a press-scale animation (down on pointerdown,
++// spring back on release) driven with the Web Animations API so per-button CSS transitions cannot
++// swallow it. The :active scale in touchFeedback.css is only the fallback when animate() is missing.
++
++const HAPTIC_SELECTOR = 'button, [role="button"], [role="switch"], [role="tab"], [role="checkbox"], [role="radio"], [role="menuitem"]';
++const PRESS_SCALE = 0.94;
++const PRESS_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
++
++type HapticBridge = { vibrate?: (ms: number) => boolean };
++type Pressed = { el: Element & { animate?: Element['animate'] }; down: Animation };
++
++let pressed: Pressed | null = null;
++
++const hapticBridge = (): HapticBridge | undefined => {
++    if (typeof window === 'undefined') return undefined;
++    return (window as unknown as { FoliaAndroid?: HapticBridge }).FoliaAndroid;
++};
++
++/** Whether the haptic feedback pref is on (default: on). */
++export const isHapticFeedbackEnabled = (): boolean => {
++    try {
++        return androidPref('haptic_feedback') !== '0';
++    } catch {
++        return true;
++    }
++};
++
++/** Fires a short tick through the Android bridge (falling back to navigator.vibrate). */
++export const triggerHapticFeedback = (ms = 8): boolean => {
++    if (!isHapticFeedbackEnabled()) return false;
++    try {
++        const bridge = hapticBridge();
++        if (typeof bridge?.vibrate === 'function') {
++            const result = bridge.vibrate(ms);
++            const log = (window as unknown as { __foliaHaptics?: number[] }).__foliaHaptics;
++            if (Array.isArray(log)) log.push(ms);
++            return result !== false;
++        }
++        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
++            return navigator.vibrate(ms);
++        }
++    } catch { /* ignore */ }
++    return false;
++};
++
++const startPress = (el: Element): void => {
++    try {
++        if (pressed) {
++            pressed.down.cancel();
++            pressed = null;
++        }
++        if (readReducedMotion('uiMicroMotion')) return;
++        const target = el as Pressed['el'];
++        if (typeof target.animate !== 'function') return;
++        const down = target.animate(
++            [{ scale: '1' }, { scale: String(PRESS_SCALE) }],
++            { duration: 120, easing: PRESS_EASE, fill: 'forwards' },
++        );
++        pressed = { el: target, down };
++    } catch {
++        pressed = null;
++    }
++};
++
++const releasePress = (): void => {
++    const current = pressed;
++    if (!current) return;
++    pressed = null;
++    try {
++        // Start the spring-back from wherever the press animation currently is, so a quick tap never jumps.
++        let from = String(PRESS_SCALE);
++        let computed = NaN;
++        try {
++            computed = parseFloat(getComputedStyle(current.el).scale || '');
++        } catch { /* ignore */ }
++        if (Number.isFinite(computed) && computed > 0.5 && computed <= 1) from = String(computed);
++        current.down.cancel();
++        if (computed >= 0.999 || !current.el.isConnected) return;
++        if (readReducedMotion('uiMicroMotion')) return;
++        if (typeof current.el.animate !== 'function') return;
++        current.el.animate(
++            [{ scale: from }, { scale: '1' }],
++            { duration: 240, easing: PRESS_EASE },
++        );
++    } catch { /* ignore */ }
++};
++
++/** Mounted once in App: touch / pen on interactive controls ticks the vibrator and scales the control down. */
++export const useGlobalTouchFeedback = (): void => {
++    useEffect(() => {
++        let lastAt = 0;
++        const onPointerDown = (event: PointerEvent) => {
++            if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
++            const target = event.target instanceof Element ? event.target.closest(HAPTIC_SELECTOR) : null;
++            if (!target) return;
++            if (target.matches(':disabled, [aria-disabled="true"]')) return;
++            if (target.closest('[data-testid="onboarding-tour"], [data-no-haptic]')) return;
++            startPress(target);
++            const now = Date.now();
++            if (now - lastAt < 40) return;
++            lastAt = now;
++            triggerHapticFeedback(8);
++        };
++        const onPointerEnd = () => releasePress();
++        document.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
++        window.addEventListener('pointerup', onPointerEnd, true);
++        window.addEventListener('pointercancel', onPointerEnd, true);
++        return () => {
++            document.removeEventListener('pointerdown', onPointerDown, true);
++            window.removeEventListener('pointerup', onPointerEnd, true);
++            window.removeEventListener('pointercancel', onPointerEnd, true);
++            releasePress();
++        };
++    }, []);
++};
 diff --git a/src/hooks/useMediaSessionBridge.ts b/src/hooks/useMediaSessionBridge.ts
-index c021e7a4..828d70e5 100644
+index c021e7a44..828d70e5b 100644
 --- a/src/hooks/useMediaSessionBridge.ts
 +++ b/src/hooks/useMediaSessionBridge.ts
 @@ -145,6 +145,19 @@ export const useMediaSessionBridge = ({
@@ -3087,7 +4527,7 @@ index c021e7a4..828d70e5 100644
              }
  
 diff --git a/src/hooks/useSettingsScrollSpy.ts b/src/hooks/useSettingsScrollSpy.ts
-index 82de7a53..8dbc8e7d 100644
+index 82de7a53d..8dbc8e7d4 100644
 --- a/src/hooks/useSettingsScrollSpy.ts
 +++ b/src/hooks/useSettingsScrollSpy.ts
 @@ -75,6 +75,16 @@ export const useSettingsScrollSpy = ({ containerRef, anchors, enabled, reducedMo
@@ -3108,7 +4548,7 @@ index 82de7a53..8dbc8e7d 100644
          for (const node of nodes) {
              if (node.getBoundingClientRect().top <= activeLine) {
 diff --git a/src/hooks/useStartupExperienceGate.ts b/src/hooks/useStartupExperienceGate.ts
-index 32013248..85bb52b5 100644
+index 320132485..85bb52b5d 100644
 --- a/src/hooks/useStartupExperienceGate.ts
 +++ b/src/hooks/useStartupExperienceGate.ts
 @@ -8,6 +8,7 @@ import { useSettingsModalStore } from '../stores/useSettingsModalStore';
@@ -3177,7 +4617,7 @@ index 32013248..85bb52b5 100644
              localStorage.setItem(LAST_SEEN_RELEASE_NOTES_VERSION_STORAGE_KEY, appVersion);
              setLastSeenReleaseNotesVersion(appVersion);
 diff --git a/src/i18n/locales/en.ts b/src/i18n/locales/en.ts
-index 3e99f4c0..f9a921d7 100644
+index 3e99f4c0d..794ed562f 100644
 --- a/src/i18n/locales/en.ts
 +++ b/src/i18n/locales/en.ts
 @@ -776,6 +776,7 @@ export default {
@@ -3246,7 +4686,7 @@ index 3e99f4c0..f9a921d7 100644
      "videoLayerPickFailed": "Could not open the video",
      "videoLayerUrl": "Video URL",
      "videoLayerUrlDesc": "Used when no local video is chosen.",
-@@ -4759,6 +4804,105 @@ export default {
+@@ -4759,6 +4804,158 @@ export default {
      "neteaseScrobbleSignInHint": "Sign in to NetEase Cloud Music to use this.",
      "queueDefaultBehavior": "Default position when adding to queue",
      "settingsHeadingPlaybackBehavior": "Playback behavior",
@@ -3340,7 +4780,7 @@ index 3e99f4c0..f9a921d7 100644
 +    "androidKeepScreenOn": "Keep the screen on while playing",
 +    "androidKeepScreenOnDesc": "Prevent the screen from sleeping while music plays; normal behaviour returns when paused or closed.",
 +    "androidPlayerGestures": "Player gestures",
-+    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one.",
++    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one; drag vertically on the left half for brightness and on the right half for volume.",
 +    "androidPlayHistory": "Play history",
 +    "androidPlayHistoryDesc": "Automatically records recently played songs (up to 100); open it to play one again.",
 +    "androidPlayHistoryOpen": "View ({{count}})",
@@ -3349,11 +4789,64 @@ index 3e99f4c0..f9a921d7 100644
 +    "androidPlayHistoryEmpty": "No play history yet",
 +    "androidPlayHistoryClear": "Clear history",
 +    "androidPlayHistoryRemove": "Remove from history",
++    "androidLyricsOpacity": "Opacity",
++    "androidLyricsOpacityDesc": "Sets how transparent the desktop lyrics are (text and backdrop together).",
++    "androidLyricsLock": "Lock desktop lyrics (touch-through)",
++    "androidLyricsLockDesc": "While locked the desktop lyrics ignore touches and cannot be dragged, so apps underneath stay fully usable; turn it off to drag and tap again.",
++    "androidLyricsLockPanelHint": "Locked: touches pass through and dragging is off.",
++    "androidLyricsTapPlay": "Tap desktop lyrics to play/pause",
++    "androidLyricsTapPlayDesc": "Tap the desktop lyrics to toggle play/pause; dragging still moves it. Not available while locked.",
++    "androidBatteryOptimization": "Background keep-alive (ignore battery optimization)",
++    "androidBatteryOptimizationDesc": "Puts Folia on the system battery-optimization whitelist so background playback and the online sources are less likely to be suspended.",
++    "androidBatteryOptimized": "Battery optimization ignored",
++    "androidBatteryRequestBtn": "Open settings",
++    "androidBatteryRequestHint": "Choose Allow in the system dialog; the status here updates when you come back",
++    "androidHapticFeedback": "Haptic feedback",
++    "androidHapticFeedbackDesc": "Gives a small vibration tick when you press buttons, switches and tabs; buttons also spring back on press.",
++    "onboardingGuide": "Onboarding tour",
++    "onboardingTourReplay": "Onboarding tour",
++    "onboardingTourReplayDesc": "Watch the first-run tour of Folia's features and settings again — about a minute.",
++    "onboardingTourReplayBtn": "Watch again",
++    "onboardingTourLabel": "Onboarding tour",
++    "onboardingTourStep": "Step {{current}} / {{total}}",
++    "onboardingTourSkip": "Skip",
++    "onboardingTourPrev": "Back",
++    "onboardingTourNext": "Next",
++    "onboardingTourStart": "Start tour",
++    "onboardingTourFinish": "Get started",
++    "onboardingTourWelcomeTitle": "Welcome to Folia",
++    "onboardingTourWelcomeBody": "Take a minute to walk through Folia's main features and settings.\nYou can tap Skip at any time, and watch it again later in Settings → General → Onboarding tour.",
++    "onboardingTourHomeTitle": "Home library",
++    "onboardingTourHomeBody": "Home lays out your playlists, albums and local songs as a wall you can slide through.\nScroll up and down, tap a card to open or play it.",
++    "onboardingTourSearchTitle": "Search",
++    "onboardingTourSearchBody": "Tap here to search online music and your local library, or just start typing to find a song.",
++    "onboardingTourViewsTitle": "Wall and explore",
++    "onboardingTourViewsBody": "The pill at the top switches Home into the full wall view: see the play queue or browse explore recommendations.",
++    "onboardingTourSettingsEntryTitle": "Settings",
++    "onboardingTourSettingsEntryBody": "The gear in the corner opens Settings.\nNext we open it and walk through what is inside.",
++    "onboardingTourSettingsOverviewTitle": "Settings overview",
++    "onboardingTourSettingsOverviewBody": "Settings is grouped into Interface, Music, App and Advanced: themes, playback, lyrics and motion all live here.\nOn phones the top-left button folds or unfolds the categories.",
++    "onboardingTourDesktopLyricsTitle": "Desktop lyrics",
++    "onboardingTourDesktopLyricsBody": "Playback → Desktop lyrics: turn on the floating lyrics and tune font, colour, size and opacity (50%–100%), with touch-through lock, tap to play/pause and next-track preview.",
++    "onboardingTourGesturesTitle": "Player gestures",
++    "onboardingTourGesturesBody": "This switch controls player gestures: double-tap to play/pause, swipe left or right for next or previous; drag the left half for brightness and the right half for volume.",
++    "onboardingTourBatteryTitle": "Keep-alive and phone options",
++    "onboardingTourBatteryBody": "Put Folia on the battery-optimization whitelist so playback is less likely to be interrupted.\nThis page also holds sleep timer, unplug pause, shake to skip, status-bar lyrics and play history.",
++    "onboardingTourHapticTitle": "Haptic feedback (new)",
++    "onboardingTourHapticBody": "When on, pressing buttons, switches and tabs gives a small vibration tick while buttons spring back on press. Turn it off here if you prefer.",
++    "onboardingTourMotionTitle": "Motion settings",
++    "onboardingTourMotionBody": "Settings → Graphics & motion: reduce or switch off each motion surface on its own, or follow the system.\nThe tour, transitions and press feedback all obey these switches.",
++    "onboardingTourPlayerTitle": "Player page",
++    "onboardingTourPlayerBody": "The player page shows the cover and live lyrics, with the unified panel below: switch tabs at the bottom for queue, lyrics, sources and song actions.",
++    "onboardingTourPlayerGesturesTitle": "Player gestures cheat sheet",
++    "onboardingTourPlayerGesturesBody": "On the player page: double-tap to play/pause, swipe left or right for next or previous; drag the left half for brightness and the right half for volume, with live values in the centre.",
++    "onboardingTourDoneTitle": "You're all set",
++    "onboardingTourDoneBody": "That is the tour. Watch it again in Settings → General → Onboarding tour, or calm things down in Settings → Graphics & motion.",
      "queueAppendLabel": "Append to end",
      "queueNextLabel": "Append to next",
      "newVersionFound": "New version found v{{version}}",
 diff --git a/src/i18n/locales/in.ts b/src/i18n/locales/in.ts
-index 2b8c418e..2bf7605c 100644
+index 2b8c418e0..acfcf473e 100644
 --- a/src/i18n/locales/in.ts
 +++ b/src/i18n/locales/in.ts
 @@ -776,6 +776,7 @@ export default {
@@ -3422,7 +4915,7 @@ index 2b8c418e..2bf7605c 100644
      "videoLayerPickFailed": "Tidak dapat membuka video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dipakai saat tidak ada video lokal yang dipilih.",
-@@ -4759,6 +4804,105 @@ export default {
+@@ -4759,6 +4804,158 @@ export default {
      "neteaseScrobbleSignInHint": "Masuk ke NetEase Cloud Music untuk memakai ini.",
      "queueDefaultBehavior": "Posisi default saat menambahkan ke antrean",
      "settingsHeadingPlaybackBehavior": "Perilaku pemutaran",
@@ -3516,7 +5009,7 @@ index 2b8c418e..2bf7605c 100644
 +    "androidKeepScreenOn": "Keep the screen on while playing",
 +    "androidKeepScreenOnDesc": "Prevent the screen from sleeping while music plays; normal behaviour returns when paused or closed.",
 +    "androidPlayerGestures": "Player gestures",
-+    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one.",
++    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one; drag vertically on the left half for brightness and on the right half for volume.",
 +    "androidPlayHistory": "Play history",
 +    "androidPlayHistoryDesc": "Automatically records recently played songs (up to 100); open it to play one again.",
 +    "androidPlayHistoryOpen": "View ({{count}})",
@@ -3525,11 +5018,64 @@ index 2b8c418e..2bf7605c 100644
 +    "androidPlayHistoryEmpty": "No play history yet",
 +    "androidPlayHistoryClear": "Clear history",
 +    "androidPlayHistoryRemove": "Remove from history",
++    "androidLyricsOpacity": "Opacity",
++    "androidLyricsOpacityDesc": "Sets how transparent the desktop lyrics are (text and backdrop together).",
++    "androidLyricsLock": "Lock desktop lyrics (touch-through)",
++    "androidLyricsLockDesc": "While locked the desktop lyrics ignore touches and cannot be dragged, so apps underneath stay fully usable; turn it off to drag and tap again.",
++    "androidLyricsLockPanelHint": "Locked: touches pass through and dragging is off.",
++    "androidLyricsTapPlay": "Tap desktop lyrics to play/pause",
++    "androidLyricsTapPlayDesc": "Tap the desktop lyrics to toggle play/pause; dragging still moves it. Not available while locked.",
++    "androidBatteryOptimization": "Background keep-alive (ignore battery optimization)",
++    "androidBatteryOptimizationDesc": "Puts Folia on the system battery-optimization whitelist so background playback and the online sources are less likely to be suspended.",
++    "androidBatteryOptimized": "Battery optimization ignored",
++    "androidBatteryRequestBtn": "Open settings",
++    "androidBatteryRequestHint": "Choose Allow in the system dialog; the status here updates when you come back",
++    "androidHapticFeedback": "Haptic feedback",
++    "androidHapticFeedbackDesc": "Gives a small vibration tick when you press buttons, switches and tabs; buttons also spring back on press.",
++    "onboardingGuide": "Onboarding tour",
++    "onboardingTourReplay": "Onboarding tour",
++    "onboardingTourReplayDesc": "Watch the first-run tour of Folia's features and settings again — about a minute.",
++    "onboardingTourReplayBtn": "Watch again",
++    "onboardingTourLabel": "Onboarding tour",
++    "onboardingTourStep": "Step {{current}} / {{total}}",
++    "onboardingTourSkip": "Skip",
++    "onboardingTourPrev": "Back",
++    "onboardingTourNext": "Next",
++    "onboardingTourStart": "Start tour",
++    "onboardingTourFinish": "Get started",
++    "onboardingTourWelcomeTitle": "Welcome to Folia",
++    "onboardingTourWelcomeBody": "Take a minute to walk through Folia's main features and settings.\nYou can tap Skip at any time, and watch it again later in Settings → General → Onboarding tour.",
++    "onboardingTourHomeTitle": "Home library",
++    "onboardingTourHomeBody": "Home lays out your playlists, albums and local songs as a wall you can slide through.\nScroll up and down, tap a card to open or play it.",
++    "onboardingTourSearchTitle": "Search",
++    "onboardingTourSearchBody": "Tap here to search online music and your local library, or just start typing to find a song.",
++    "onboardingTourViewsTitle": "Wall and explore",
++    "onboardingTourViewsBody": "The pill at the top switches Home into the full wall view: see the play queue or browse explore recommendations.",
++    "onboardingTourSettingsEntryTitle": "Settings",
++    "onboardingTourSettingsEntryBody": "The gear in the corner opens Settings.\nNext we open it and walk through what is inside.",
++    "onboardingTourSettingsOverviewTitle": "Settings overview",
++    "onboardingTourSettingsOverviewBody": "Settings is grouped into Interface, Music, App and Advanced: themes, playback, lyrics and motion all live here.\nOn phones the top-left button folds or unfolds the categories.",
++    "onboardingTourDesktopLyricsTitle": "Desktop lyrics",
++    "onboardingTourDesktopLyricsBody": "Playback → Desktop lyrics: turn on the floating lyrics and tune font, colour, size and opacity (50%–100%), with touch-through lock, tap to play/pause and next-track preview.",
++    "onboardingTourGesturesTitle": "Player gestures",
++    "onboardingTourGesturesBody": "This switch controls player gestures: double-tap to play/pause, swipe left or right for next or previous; drag the left half for brightness and the right half for volume.",
++    "onboardingTourBatteryTitle": "Keep-alive and phone options",
++    "onboardingTourBatteryBody": "Put Folia on the battery-optimization whitelist so playback is less likely to be interrupted.\nThis page also holds sleep timer, unplug pause, shake to skip, status-bar lyrics and play history.",
++    "onboardingTourHapticTitle": "Haptic feedback (new)",
++    "onboardingTourHapticBody": "When on, pressing buttons, switches and tabs gives a small vibration tick while buttons spring back on press. Turn it off here if you prefer.",
++    "onboardingTourMotionTitle": "Motion settings",
++    "onboardingTourMotionBody": "Settings → Graphics & motion: reduce or switch off each motion surface on its own, or follow the system.\nThe tour, transitions and press feedback all obey these switches.",
++    "onboardingTourPlayerTitle": "Player page",
++    "onboardingTourPlayerBody": "The player page shows the cover and live lyrics, with the unified panel below: switch tabs at the bottom for queue, lyrics, sources and song actions.",
++    "onboardingTourPlayerGesturesTitle": "Player gestures cheat sheet",
++    "onboardingTourPlayerGesturesBody": "On the player page: double-tap to play/pause, swipe left or right for next or previous; drag the left half for brightness and the right half for volume, with live values in the centre.",
++    "onboardingTourDoneTitle": "You're all set",
++    "onboardingTourDoneBody": "That is the tour. Watch it again in Settings → General → Onboarding tour, or calm things down in Settings → Graphics & motion.",
      "queueAppendLabel": "Tambahkan ke akhir",
      "queueNextLabel": "Tambahkan ke berikutnya",
      "newVersionFound": "Versi baru ditemukan v{{version}}",
 diff --git a/src/i18n/locales/vi.ts b/src/i18n/locales/vi.ts
-index 820e7a17..de48a593 100644
+index 820e7a176..02834bd0d 100644
 --- a/src/i18n/locales/vi.ts
 +++ b/src/i18n/locales/vi.ts
 @@ -776,6 +776,7 @@ export default {
@@ -3598,7 +5144,7 @@ index 820e7a17..de48a593 100644
      "videoLayerPickFailed": "Không thể mở video",
      "videoLayerUrl": "URL video",
      "videoLayerUrlDesc": "Dùng khi chưa chọn video nội bộ.",
-@@ -4759,6 +4804,105 @@ export default {
+@@ -4759,6 +4804,158 @@ export default {
      "neteaseScrobbleSignInHint": "Đăng nhập NetEase Cloud Music để sử dụng.",
      "queueDefaultBehavior": "Vị trí mặc định khi thêm vào hàng đợi",
      "settingsHeadingPlaybackBehavior": "Hành vi phát lại",
@@ -3692,7 +5238,7 @@ index 820e7a17..de48a593 100644
 +    "androidKeepScreenOn": "Keep the screen on while playing",
 +    "androidKeepScreenOnDesc": "Prevent the screen from sleeping while music plays; normal behaviour returns when paused or closed.",
 +    "androidPlayerGestures": "Player gestures",
-+    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one.",
++    "androidPlayerGesturesDesc": "On the player page: double-tap to pause or resume, swipe left for the next song and right for the previous one; drag vertically on the left half for brightness and on the right half for volume.",
 +    "androidPlayHistory": "Play history",
 +    "androidPlayHistoryDesc": "Automatically records recently played songs (up to 100); open it to play one again.",
 +    "androidPlayHistoryOpen": "View ({{count}})",
@@ -3701,11 +5247,64 @@ index 820e7a17..de48a593 100644
 +    "androidPlayHistoryEmpty": "No play history yet",
 +    "androidPlayHistoryClear": "Clear history",
 +    "androidPlayHistoryRemove": "Remove from history",
++    "androidLyricsOpacity": "Opacity",
++    "androidLyricsOpacityDesc": "Sets how transparent the desktop lyrics are (text and backdrop together).",
++    "androidLyricsLock": "Lock desktop lyrics (touch-through)",
++    "androidLyricsLockDesc": "While locked the desktop lyrics ignore touches and cannot be dragged, so apps underneath stay fully usable; turn it off to drag and tap again.",
++    "androidLyricsLockPanelHint": "Locked: touches pass through and dragging is off.",
++    "androidLyricsTapPlay": "Tap desktop lyrics to play/pause",
++    "androidLyricsTapPlayDesc": "Tap the desktop lyrics to toggle play/pause; dragging still moves it. Not available while locked.",
++    "androidBatteryOptimization": "Background keep-alive (ignore battery optimization)",
++    "androidBatteryOptimizationDesc": "Puts Folia on the system battery-optimization whitelist so background playback and the online sources are less likely to be suspended.",
++    "androidBatteryOptimized": "Battery optimization ignored",
++    "androidBatteryRequestBtn": "Open settings",
++    "androidBatteryRequestHint": "Choose Allow in the system dialog; the status here updates when you come back",
++    "androidHapticFeedback": "Haptic feedback",
++    "androidHapticFeedbackDesc": "Gives a small vibration tick when you press buttons, switches and tabs; buttons also spring back on press.",
++    "onboardingGuide": "Onboarding tour",
++    "onboardingTourReplay": "Onboarding tour",
++    "onboardingTourReplayDesc": "Watch the first-run tour of Folia's features and settings again — about a minute.",
++    "onboardingTourReplayBtn": "Watch again",
++    "onboardingTourLabel": "Onboarding tour",
++    "onboardingTourStep": "Step {{current}} / {{total}}",
++    "onboardingTourSkip": "Skip",
++    "onboardingTourPrev": "Back",
++    "onboardingTourNext": "Next",
++    "onboardingTourStart": "Start tour",
++    "onboardingTourFinish": "Get started",
++    "onboardingTourWelcomeTitle": "Welcome to Folia",
++    "onboardingTourWelcomeBody": "Take a minute to walk through Folia's main features and settings.\nYou can tap Skip at any time, and watch it again later in Settings → General → Onboarding tour.",
++    "onboardingTourHomeTitle": "Home library",
++    "onboardingTourHomeBody": "Home lays out your playlists, albums and local songs as a wall you can slide through.\nScroll up and down, tap a card to open or play it.",
++    "onboardingTourSearchTitle": "Search",
++    "onboardingTourSearchBody": "Tap here to search online music and your local library, or just start typing to find a song.",
++    "onboardingTourViewsTitle": "Wall and explore",
++    "onboardingTourViewsBody": "The pill at the top switches Home into the full wall view: see the play queue or browse explore recommendations.",
++    "onboardingTourSettingsEntryTitle": "Settings",
++    "onboardingTourSettingsEntryBody": "The gear in the corner opens Settings.\nNext we open it and walk through what is inside.",
++    "onboardingTourSettingsOverviewTitle": "Settings overview",
++    "onboardingTourSettingsOverviewBody": "Settings is grouped into Interface, Music, App and Advanced: themes, playback, lyrics and motion all live here.\nOn phones the top-left button folds or unfolds the categories.",
++    "onboardingTourDesktopLyricsTitle": "Desktop lyrics",
++    "onboardingTourDesktopLyricsBody": "Playback → Desktop lyrics: turn on the floating lyrics and tune font, colour, size and opacity (50%–100%), with touch-through lock, tap to play/pause and next-track preview.",
++    "onboardingTourGesturesTitle": "Player gestures",
++    "onboardingTourGesturesBody": "This switch controls player gestures: double-tap to play/pause, swipe left or right for next or previous; drag the left half for brightness and the right half for volume.",
++    "onboardingTourBatteryTitle": "Keep-alive and phone options",
++    "onboardingTourBatteryBody": "Put Folia on the battery-optimization whitelist so playback is less likely to be interrupted.\nThis page also holds sleep timer, unplug pause, shake to skip, status-bar lyrics and play history.",
++    "onboardingTourHapticTitle": "Haptic feedback (new)",
++    "onboardingTourHapticBody": "When on, pressing buttons, switches and tabs gives a small vibration tick while buttons spring back on press. Turn it off here if you prefer.",
++    "onboardingTourMotionTitle": "Motion settings",
++    "onboardingTourMotionBody": "Settings → Graphics & motion: reduce or switch off each motion surface on its own, or follow the system.\nThe tour, transitions and press feedback all obey these switches.",
++    "onboardingTourPlayerTitle": "Player page",
++    "onboardingTourPlayerBody": "The player page shows the cover and live lyrics, with the unified panel below: switch tabs at the bottom for queue, lyrics, sources and song actions.",
++    "onboardingTourPlayerGesturesTitle": "Player gestures cheat sheet",
++    "onboardingTourPlayerGesturesBody": "On the player page: double-tap to play/pause, swipe left or right for next or previous; drag the left half for brightness and the right half for volume, with live values in the centre.",
++    "onboardingTourDoneTitle": "You're all set",
++    "onboardingTourDoneBody": "That is the tour. Watch it again in Settings → General → Onboarding tour, or calm things down in Settings → Graphics & motion.",
      "queueAppendLabel": "Thêm vào cuối",
      "queueNextLabel": "Phát kế tiếp",
      "newVersionFound": "Phát hiện phiên bản mới v{{version}}",
 diff --git a/src/i18n/locales/zh-CN.ts b/src/i18n/locales/zh-CN.ts
-index ed719072..daade1ba 100644
+index ed7190726..84d8d95ea 100644
 --- a/src/i18n/locales/zh-CN.ts
 +++ b/src/i18n/locales/zh-CN.ts
 @@ -776,6 +776,7 @@ export default {
@@ -3774,7 +5373,7 @@ index ed719072..daade1ba 100644
      "videoLayerPickFailed": "无法打开该视频",
      "videoLayerUrl": "视频 URL",
      "videoLayerUrlDesc": "未选择本地视频时使用。",
-@@ -4760,6 +4805,105 @@ export default {
+@@ -4760,6 +4805,158 @@ export default {
      "neteaseScrobbleSignInHint": "需要先登录网易云音乐账号。",
      "queueDefaultBehavior": "加入队列的默认位置",
      "settingsHeadingPlaybackBehavior": "播放行为",
@@ -3868,7 +5467,7 @@ index ed719072..daade1ba 100644
 +    "androidKeepScreenOn": "播放时保持屏幕常亮",
 +    "androidKeepScreenOnDesc": "播放音乐时不自动熄屏；暂停或退出播放后恢复正常。",
 +    "androidPlayerGestures": "播放页手势",
-+    "androidPlayerGesturesDesc": "播放页上双击暂停或继续播放，左滑下一首、右滑上一首。",
++    "androidPlayerGesturesDesc": "播放页上双击暂停或继续播放，左滑下一首、右滑上一首；左半屏上下滑调亮度，右半屏上下滑调音量。",
 +    "androidPlayHistory": "播放历史",
 +    "androidPlayHistoryDesc": "自动记录最近播放过的歌曲（最多 100 首），可点开重新播放。",
 +    "androidPlayHistoryOpen": "查看（{{count}}）",
@@ -3877,11 +5476,64 @@ index ed719072..daade1ba 100644
 +    "androidPlayHistoryEmpty": "还没有播放记录",
 +    "androidPlayHistoryClear": "清空历史",
 +    "androidPlayHistoryRemove": "从历史中移除",
++    "androidLyricsOpacity": "透明度",
++    "androidLyricsOpacityDesc": "调整桌面歌词整体的透明程度（文字与底色一起变化）。",
++    "androidLyricsLock": "锁定桌面歌词（点击穿透）",
++    "androidLyricsLockDesc": "锁定后桌面歌词不拦截触摸，也不会被拖动，可以照常操作下方应用；关闭后恢复拖动与点按控制。",
++    "androidLyricsLockPanelHint": "锁定后悬浮歌词点击穿透、不可拖动。",
++    "androidLyricsTapPlay": "点按桌面歌词播放/暂停",
++    "androidLyricsTapPlayDesc": "轻点桌面歌词切换播放或暂停；拖动仍可移动位置，锁定模式下不可用。",
++    "androidBatteryOptimization": "后台保活（忽略电池优化）",
++    "androidBatteryOptimizationDesc": "把 Folia 加入系统电池优化白名单，减少后台播放与在线音源被系统休眠中断。",
++    "androidBatteryOptimized": "已忽略电池优化",
++    "androidBatteryRequestBtn": "去设置",
++    "androidBatteryRequestHint": "请在系统弹窗中选择允许，返回后这里会更新状态",
++    "androidHapticFeedback": "触感反馈",
++    "androidHapticFeedbackDesc": "点按按钮、开关和标签页时给出轻微震动反馈，按钮同时带按压缩放动效。",
++    "onboardingGuide": "新手指引",
++    "onboardingTourReplay": "新手指引",
++    "onboardingTourReplayDesc": "重新观看首次启动时的功能与设置引导，一分钟认识 Folia 的主要功能。",
++    "onboardingTourReplayBtn": "重新观看",
++    "onboardingTourLabel": "新手指引",
++    "onboardingTourStep": "第 {{current}} / {{total}} 步",
++    "onboardingTourSkip": "跳过",
++    "onboardingTourPrev": "上一步",
++    "onboardingTourNext": "下一步",
++    "onboardingTourStart": "开始指引",
++    "onboardingTourFinish": "开始使用",
++    "onboardingTourWelcomeTitle": "欢迎使用 Folia",
++    "onboardingTourWelcomeBody": "跟着这份指引，花一分钟把 Folia 的主要功能和设置走一遍。\n随时可以点「跳过」，之后也能在 设置 → 通用 → 新手指引 里重看。",
++    "onboardingTourHomeTitle": "首页资料库",
++    "onboardingTourHomeBody": "首页把歌单、专辑和本地歌曲排成可以滑动的墙。\n上下滑动浏览，点卡片即可打开或播放。",
++    "onboardingTourSearchTitle": "搜索",
++    "onboardingTourSearchBody": "点这里搜索在线音乐和本地曲库，也可以直接输入文字快速找歌。",
++    "onboardingTourViewsTitle": "墙面与探索",
++    "onboardingTourViewsBody": "顶部胶囊可以把首页切换成整墙视图：查看播放队列，或浏览探索页的推荐。",
++    "onboardingTourSettingsEntryTitle": "设置入口",
++    "onboardingTourSettingsEntryBody": "右上角齿轮打开设置。\n接下来我们打开设置，把里面的功能快速过一遍。",
++    "onboardingTourSettingsOverviewTitle": "设置总览",
++    "onboardingTourSettingsOverviewBody": "设置按「界面 / 音乐 / 应用 / 高级」分类：外观主题、播放控制、歌词、动效等都在这里。\n手机版点左上角按钮可以展开或收起分类。",
++    "onboardingTourDesktopLyricsTitle": "桌面歌词",
++    "onboardingTourDesktopLyricsBody": "播放控制 → 桌面歌词：开启悬浮歌词，可调字体、颜色、字号与透明度（50%–100%），支持锁定点击穿透、点按播放/暂停和显示下一首。",
++    "onboardingTourGesturesTitle": "播放页手势",
++    "onboardingTourGesturesBody": "这里控制播放页手势：双击播放/暂停、左右滑切歌；左半屏上下滑调亮度，右半屏上下滑调音量。",
++    "onboardingTourBatteryTitle": "后台保活与手机选项",
++    "onboardingTourBatteryBody": "把 Folia 加入电池优化白名单，减少锁屏后播放被系统中断。\n同一页还能找到睡眠定时、拔耳机暂停、摇一摇切歌、状态栏歌词、播放历史等手机专属开关。",
++    "onboardingTourHapticTitle": "触感反馈（新增）",
++    "onboardingTourHapticBody": "开启后，点按按钮、开关和标签页会有轻微震动，按钮同时带按压缩放动效；不喜欢可以在这里关掉。",
++    "onboardingTourMotionTitle": "动效设置",
++    "onboardingTourMotionBody": "设置 → 图形与动效：每个动效面都能单独减弱或关闭，也可以跟随系统。\n新手引导、转场和按压动效都遵守这里的设置。",
++    "onboardingTourPlayerTitle": "播放页",
++    "onboardingTourPlayerBody": "播放页展示歌曲封面与实时歌词，下方是统一面板：可以在底部标签间切换队列、歌词、来源和歌曲操作。",
++    "onboardingTourPlayerGesturesTitle": "播放页手势速查",
++    "onboardingTourPlayerGesturesBody": "在播放页上：双击播放/暂停，左右滑切歌；左半屏上下滑调亮度，右半屏上下滑调音量，屏幕中央会显示实时数值。",
++    "onboardingTourDoneTitle": "准备就绪",
++    "onboardingTourDoneBody": "主要功能和设置都认识完了。\n想重看：设置 → 通用 → 新手指引；想安静一点：设置 → 图形与动效 里减弱动效。",
      "queueAppendLabel": "追加到末尾",
      "queueNextLabel": "追加到下一首",
      "newVersionFound": "发现新版本 v{{version}}",
 diff --git a/src/index.css b/src/index.css
-index 45c14daa..53ee9e3c 100644
+index 45c14daab..53ee9e3cc 100644
 --- a/src/index.css
 +++ b/src/index.css
 @@ -462,3 +462,508 @@ html[data-click-through='active'] body .click-through-interactive * {
@@ -4394,7 +6046,7 @@ index 45c14daa..53ee9e3c 100644
 +    }
 +}
 diff --git a/src/library/core/home/foliaHomeModel.ts b/src/library/core/home/foliaHomeModel.ts
-index 00aa38d7..d7a33d07 100644
+index 00aa38d75..d7a33d07f 100644
 --- a/src/library/core/home/foliaHomeModel.ts
 +++ b/src/library/core/home/foliaHomeModel.ts
 @@ -41,7 +41,7 @@ export const buildFoliaHomeGroups = (
@@ -4413,7 +6065,7 @@ index 00aa38d7..d7a33d07 100644
 -    { id: 'folia-open-scratchpad', labelKey: 'scratchpad.open', pending: false, disabled: false },
  ];
 diff --git a/src/library/suites/bravais/bravaisConstants.ts b/src/library/suites/bravais/bravaisConstants.ts
-index ba404685..9c10d086 100644
+index ba4046857..9c10d086b 100644
 --- a/src/library/suites/bravais/bravaisConstants.ts
 +++ b/src/library/suites/bravais/bravaisConstants.ts
 @@ -10,7 +10,7 @@ export const BRAVAIS_METRICS: WallMetrics = { cellSize: 128, gap: 8 };
@@ -4435,7 +6087,7 @@ index ba404685..9c10d086 100644
   * 信息条横向（设置「信息条横向」）：缝从块的横向缝隙（块行边界）裂开，墙上下分开。这三个是横条的开口高度，依次对应
   * 完整信息条（与首页的搜索框）、首页窄缝、书脊（首页与集合层同一个高度）。
 diff --git a/src/library/suites/bravais/bravaisHome.css b/src/library/suites/bravais/bravaisHome.css
-index 6561031b..983967d1 100644
+index 6561031b7..983967d15 100644
 --- a/src/library/suites/bravais/bravaisHome.css
 +++ b/src/library/suites/bravais/bravaisHome.css
 @@ -781,3 +781,30 @@
@@ -4470,7 +6122,7 @@ index 6561031b..983967d1 100644
 +.bravais-seam .bravais-seam-manage button { padding: 3px 2px; font-size: 10px; }
 +.bravais-seam-tools .bravais-seam-icon .is-badge { top: 4px; right: 4px; width: 5px; height: 5px; }
 diff --git a/src/library/suites/bravais/bravaisSeamQuickCells.ts b/src/library/suites/bravais/bravaisSeamQuickCells.ts
-index bc241eb6..b3030437 100644
+index bc241eb6c..b3030437e 100644
 --- a/src/library/suites/bravais/bravaisSeamQuickCells.ts
 +++ b/src/library/suites/bravais/bravaisSeamQuickCells.ts
 @@ -66,7 +66,6 @@ export const quickSlotsForWidth = (width: number, cell: number, gap: number): nu
@@ -4490,7 +6142,7 @@ index bc241eb6..b3030437 100644
  
  /** 一项在动作格里的优先级（不在表里的返回 undefined：只在「⋯」里）。 */
 diff --git a/src/library/suites/bravais/entry.ts b/src/library/suites/bravais/entry.ts
-index 854eb396..e8ebbaf5 100644
+index 854eb396c..e8ebbaf58 100644
 --- a/src/library/suites/bravais/entry.ts
 +++ b/src/library/suites/bravais/entry.ts
 @@ -66,8 +66,6 @@ const COLLECTION_ACTIONS: readonly LibraryActionId[] = [
@@ -4503,7 +6155,7 @@ index 854eb396..e8ebbaf5 100644
      'filter',
      'sort',
 diff --git a/src/library/suites/grid/entry.ts b/src/library/suites/grid/entry.ts
-index 6fa032a8..5ce7478c 100644
+index 6fa032a8a..5ce7478c4 100644
 --- a/src/library/suites/grid/entry.ts
 +++ b/src/library/suites/grid/entry.ts
 @@ -71,8 +71,6 @@ const grid: LibrarySuiteManifest = {
@@ -4517,7 +6169,7 @@ index 6fa032a8..5ce7478c 100644
                  'filter',
 diff --git a/src/services/androidSettingsBackup.ts b/src/services/androidSettingsBackup.ts
 new file mode 100644
-index 00000000..fee3037f
+index 000000000..fee3037fb
 --- /dev/null
 +++ b/src/services/androidSettingsBackup.ts
 @@ -0,0 +1,172 @@
@@ -4694,7 +6346,7 @@ index 00000000..fee3037f
 +    return { ok: true, web: webCount, android: androidCount };
 +};
 diff --git a/src/services/appDatabase.ts b/src/services/appDatabase.ts
-index 9ec22df1..c877a329 100644
+index 9ec22df1e..c877a329c 100644
 --- a/src/services/appDatabase.ts
 +++ b/src/services/appDatabase.ts
 @@ -24,6 +24,16 @@ export interface ThemeRegistryRecord {
@@ -4746,7 +6398,7 @@ index 9ec22df1..c877a329 100644
        this.close();
        if (typeof window !== 'undefined') {
 diff --git a/src/services/videoLayerFile.ts b/src/services/videoLayerFile.ts
-index c0119c9c..4d98e049 100644
+index c0119c9ce..4d98e049e 100644
 --- a/src/services/videoLayerFile.ts
 +++ b/src/services/videoLayerFile.ts
 @@ -95,3 +95,24 @@ export const readVideoLayerFileHandle = async (
@@ -4776,7 +6428,7 @@ index c0119c9c..4d98e049 100644
 +
 diff --git a/src/services/videoLayerLibrary.ts b/src/services/videoLayerLibrary.ts
 new file mode 100644
-index 00000000..aedcac90
+index 000000000..aedcac905
 --- /dev/null
 +++ b/src/services/videoLayerLibrary.ts
 @@ -0,0 +1,56 @@
@@ -4836,9 +6488,52 @@ index 00000000..aedcac90
 +export const deleteVideoLayerVideo = async (id: string): Promise<void> => {
 +    await appDatabase.video_layer_videos.delete(id);
 +};
+diff --git a/src/stores/useOnboardingTourStore.ts b/src/stores/useOnboardingTourStore.ts
+new file mode 100644
+index 000000000..20469a835
+--- /dev/null
++++ b/src/stores/useOnboardingTourStore.ts
+@@ -0,0 +1,37 @@
++import { create } from 'zustand';
++
++// src/stores/useOnboardingTourStore.ts
++// Open state and current step of the spotlight onboarding tour. Steps themselves live in
++// components/onboarding/tourSteps.ts; this store is only the remote control the settings page and
++// the first-run host share.
++
++export type OnboardingTourOrigin = 'first-run' | 'replay';
++
++type OnboardingTourState = {
++    isOpen: boolean;
++    stepIndex: number;
++    origin: OnboardingTourOrigin;
++    openTour: (origin?: OnboardingTourOrigin) => void;
++    closeTour: () => void;
++    setStepIndex: (index: number) => void;
++};
++
++export const useOnboardingTourStore = create<OnboardingTourState>(set => ({
++    isOpen: false,
++    stepIndex: 0,
++    origin: 'replay',
++    openTour: (origin = 'replay') => set({ isOpen: true, stepIndex: 0, origin }),
++    closeTour: () => set({ isOpen: false, stepIndex: 0 }),
++    setStepIndex: (index) => set(state => ({
++        stepIndex: Math.max(0, index),
++    })),
++}));
++
++/** Opens the tour (replay from Settings → General, or the first-run host). */
++export const openOnboardingTour = (origin: OnboardingTourOrigin = 'replay'): void => {
++    useOnboardingTourStore.getState().openTour(origin);
++};
++
++export const closeOnboardingTour = (): void => {
++    useOnboardingTourStore.getState().closeTour();
++};
 diff --git a/src/stores/usePlayHistoryStore.ts b/src/stores/usePlayHistoryStore.ts
 new file mode 100644
-index 00000000..5dbfcde7
+index 000000000..5dbfcde7d
 --- /dev/null
 +++ b/src/stores/usePlayHistoryStore.ts
 @@ -0,0 +1,93 @@
@@ -4937,7 +6632,7 @@ index 00000000..5dbfcde7
 +}));
 diff --git a/src/stores/usePlaybackSpeedStore.ts b/src/stores/usePlaybackSpeedStore.ts
 new file mode 100644
-index 00000000..5263610b
+index 000000000..5263610b8
 --- /dev/null
 +++ b/src/stores/usePlaybackSpeedStore.ts
 @@ -0,0 +1,48 @@
@@ -4990,7 +6685,7 @@ index 00000000..5263610b
 +    },
 +}));
 diff --git a/src/stores/useSleepTimerStore.ts b/src/stores/useSleepTimerStore.ts
-index 9b21cd66..5866888b 100644
+index 9b21cd668..5866888b4 100644
 --- a/src/stores/useSleepTimerStore.ts
 +++ b/src/stores/useSleepTimerStore.ts
 @@ -25,15 +25,29 @@ const readStoredSleepTimerHours = () => readStoredSleepTimerPart(SLEEP_TIMER_HOU
@@ -5049,7 +6744,7 @@ index 9b21cd66..5866888b 100644
  
  /**
 diff --git a/src/stores/useVideoLayerSettingsStore.ts b/src/stores/useVideoLayerSettingsStore.ts
-index 75402ba7..23f218f1 100644
+index 75402ba74..23f218f13 100644
 --- a/src/stores/useVideoLayerSettingsStore.ts
 +++ b/src/stores/useVideoLayerSettingsStore.ts
 @@ -5,22 +5,37 @@ import {
@@ -5420,7 +7115,7 @@ index 75402ba7..23f218f1 100644
  });
  
 diff --git a/src/utils/platform.ts b/src/utils/platform.ts
-index 24882280..4b07abc4 100644
+index 24882280a..4b07abc4c 100644
 --- a/src/utils/platform.ts
 +++ b/src/utils/platform.ts
 @@ -35,3 +35,33 @@ export const isSecondaryModifierPressed = (event: ModifierEvent): boolean => (

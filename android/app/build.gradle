@@ -11,8 +11,8 @@ android {
         applicationId 'top.izuna.foliaandroid'
         minSdk 26
         targetSdk 34
-        versionCode 30
-        versionName '1.0.0'
+        versionCode 32
+        versionName '1.0.2'
         ndk {
             abiFilters 'arm64-v8a'
         }

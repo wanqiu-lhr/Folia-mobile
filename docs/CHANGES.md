@@ -2,7 +2,7 @@
 
 Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e3498c132630b546` (2026-12-24).
 
-所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（62 个文件，约 +3742 / −264 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
+所有网页端改动都保存在 [`patches/folia-0.8.4-android.patch`](../patches/folia-0.8.4-android.patch)（71 个文件，+5361 / −263 行），可用 `git apply` 重放；网易云网页模块的改动在 [`patches/folium-netease-1.0.0-selfcheck.patch`](../patches/folium-netease-1.0.0-selfcheck.patch)。
 
 ## 1. 功能删减（按维护者要求）
 
@@ -148,6 +148,27 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 - 帮助页「检查更新」改为按版本号数字逐段比较（`v1.0.0`、`v1.0.1`…；旧标签 `v0.8.4-android.N` 仍可正确比较），修复 1.0.0 下无法识别自身为最新版本的问题。
 - 更新中英双语项目简介、发布说明与文档；补丁（62 个文件，约 +3742 / −264 行）含全部新增文件（`AndroidLoginPrompt.tsx`、`useAndroidExtras.ts`、`useAndroidLyricsOverlay.ts`、`useAndroidPlayerGestures.ts`、`usePlayHistoryStore.ts` 等）。
 
+## 16. 1.0.1：桌面歌词锁定 / 透明度 / 点按播放、后台保活、播放页亮度音量手势（versionCode 31）
+
+- **桌面歌词锁定（点击穿透）**：新偏好 `lyrics_overlay_locked`（默认关）。设置 → 播放控制 → 桌面歌词新增「锁定桌面歌词（点击穿透）」开关；播放器「歌词」页签在桌面歌词开启时显示同一开关（`SourceTab.tsx`）。`LyricsOverlayWindow.applyLockState()` 在 `WindowManager.LayoutParams` 上加减 `FLAG_NOT_TOUCHABLE` 并 `updateViewLayout`；锁定时不拦截触摸、拖动与点按失效。`MainActivity.setPref` 对 `lyrics_overlay_locked` 触发 `PlaybackService.refreshLyricsOverlayStyle()`。
+- **桌面歌词透明度**：新偏好 `lyrics_overlay_opacity`（`'50' / '70' / '85' / '100'`，默认 `'100'`）。设置里 4 档 Chips；`LyricsOverlayWindow.applyStyle()` 读取后 `root.setAlpha(pct / 100f)`（文字与底色一起变淡）。
+- **桌面歌词点按播放 / 暂停**：新偏好 `lyrics_overlay_tap_play`（默认开）。`LyricsOverlayWindow` 触摸监听区分拖动（移动超过 6dp）与点按（≤350ms 且未移动）：点按经构造参数 `onTap` → `PlaybackService.onLyricsOverlayTap()`（翻转 `sPlaying`、`applySession()`、`sendToPage("playpause")`），与通知按钮 / 手势一致；拖动仍移动位置并保存坐标。
+- **后台保活（忽略电池优化）**：`AndroidManifest.xml` 增加 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`；JS 桥新增 `isIgnoringBatteryOptimizations()`（`PowerManager`）与 `requestIgnoreBatteryOptimizations()`（`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` + `package:` Uri，失败回退 `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`）。设置 → 播放控制 →「手机（Android）」新增「后台保活（忽略电池优化）」行：未加入显示「去设置」，已加入显示「已忽略电池优化」，监听窗口 focus / visibilitychange 刷新；诊断报告新增 `batteryOptimization` 行（`shim.js`）。
+- **播放页手势扩展（亮度 / 音量）**：`useAndroidPlayerGestures.ts` 新增 `touchmove` 跟踪：垂直拖动（≥18px 且 |dy| > 1.4|dx|）左半屏调屏幕亮度、右半屏调媒体音量（屏高 85% 约对应 0→100%），屏中显示「亮度 xx% / 音量 xx%」OSD（约 700ms 后自动隐藏）；不触发双击 / 切歌；从可滚动容器内起手的垂直拖动放行给页面滚动。JS 桥新增 `getBrightness()`（优先窗口亮度，否则系统亮度换算 0–100）与 `setBrightness(int)`（仅改当前窗口 `screenBrightness`）。
+- 版本 `1.0.1`（versionCode 31）；四语言新增 12 个键：`androidLyricsOpacity*`、`androidLyricsLock*`、`androidLyricsLockPanelHint`、`androidLyricsTapPlay*`、`androidBatteryOptimization*`。
+
+## 17. 1.0.2：新手指引、触感反馈、动效优化（versionCode 32）
+
+- **新手指引（14 步聚光引导）**：首次启动且无其它启动弹窗、界面就绪约 0.9 秒后自动开启；蒙层压暗 + 聚光框（阴影挖洞 + 强调色描边 + 脉冲）+ 卡片（进度条、「第 x / 14 步」、步骤圆点、上一步 / 下一步 / 跳过；键盘 ← → Esc Enter）。步骤：欢迎 → 首页资料库 → 搜索 → 墙面与探索 → 设置入口 → 设置总览 → 桌面歌词 → 播放页手势 → 后台保活 → 触感反馈 → 动效设置 → 播放页 → 播放页手势速查 → 准备就绪。涉及设置的步骤自动打开对应子页（播放控制 / 图形与动效），播放页步骤自动切到播放页、结束时回到首页；每步先 `scrollIntoView` 再测量，目标不可测量时退化为居中卡片。
+  - 新文件：`src/components/onboarding/onboardingPrefs.ts`、`tourSteps.ts`、`tourNavigation.ts`、`OnboardingTour.tsx`、`OnboardingTourHost.tsx`、`onboardingTour.css`、`src/stores/useOnboardingTourStore.ts`；`App.tsx` 挂载 `<OnboardingTourHost />` 并通过 `useRegisterTourNavigation` 注入 `navigateToHome / navigateToPlayer`。
+  - 完成或跳过写偏好 `onboarding_tour_done=1`（Web 为 localStorage `folia_onboarding_tour_done`），之后不再自动弹出；**设置 → 通用 → 新手指引 →「重新观看」** 可重播（不重置首启标记）。
+- **触感反馈**：新偏好 `haptic_feedback`（默认开），设置 → 播放控制 → 手机（Android）新增「触感反馈」开关；全局 `pointerdown`（touch / pen）命中按钮 / 开关 / 页签等控件时调用 `FoliaAndroid.vibrate(8)`（40ms 节流；引导界面内与 `[data-no-haptic]` 内不触发），无桥接时退回 `navigator.vibrate`。原生 `MainActivity.NativeBridge.vibrate(int ms)` 使用 `VibrationEffect.createOneShot`（1–60ms）；`AndroidManifest.xml` 增加 `VIBRATE` 权限。
+- **动效优化**：
+  - 全局按压缩放 `useGlobalTouchFeedback.ts`：Web Animations API 动画独立 `scale` 属性，按下 120ms 缩到 0.94，松手从当前计算值 240ms 弹性回弹（快速点按不跳变），`uiMicroMotion` 减弱动效时关闭；`touchFeedback.css` 只保留 `:active` 静态回退。
+  - 手势 OSD 升级（`useAndroidPlayerGestures.ts`）：玻璃胶囊（backdrop-blur、999px 圆角、内阴影）、亮度 / 音量 SVG 图标、标签 + 实时进度条；出现淡入 + 缩放、隐藏先淡出回缩再 `display:none`，减弱动效时无过渡；`textContent` 仍为「亮度 xx% / 音量 xx%」。
+  - 引导自身动画（蒙层淡入、聚光框缓动、卡片入场、进度条）遵守 `data-reduce-motion` 的 `uiMicroMotion` / `transitionOverlay` 面。
+- 版本 `1.0.2`（versionCode 32）；四语言新增 41 个键（`androidHapticFeedback*`、`onboardingTour*` 等）。
+
 ## 版本记录
 
 | versionName | 说明 |
@@ -180,3 +201,5 @@ Base: `chthollyphile/folia-major` **0.8.4**, main @ `a5e21ea224109b714782c855e34
 | 0.8.4-android.28 | 桌面歌词 19 种样式（与播放器歌词样式同名：调谐…镜台、静止，各有字体 / 字距 / 光效 / 底色）、显示下一句、重置位置、复制当前歌词；设置 → 通用 →「音乐账号」（网易云 / 酷狗 / QQ 音乐状态与登录入口）；首次启动「登录音乐账号」提示；胶囊 / 通知副标题显示歌词、播放时保持常亮、播放页手势开关；修复返回键关闭弹层事件派发 |
 | 0.8.4-android.29 | 桌面歌词开关移入播放器「歌词」页签（状态与设置 / 通知 / 胶囊同步），移除右侧悬浮按钮；MediaSession 自定义动作 + 通知第 4 个动作共用 `toggleLyricsOverlayFromControl` 控制桌面歌词 |
 | **1.0.0** | 正式版（versionCode 30）：整合全部功能，版本号 1.0.0，「检查更新」改为数字版本比较，重写中英双语项目简介与发布说明 |
+| 1.0.1 | 桌面歌词锁定（点击穿透）、透明度 4 档（50/70/85/100%）、点按播放/暂停；后台保活（忽略电池优化设置行 + 诊断）；播放页左右半屏亮度 / 音量手势与胶囊 OSD（versionCode 31） |
+| **1.0.2** | 14 步聚光新手指引（首启自动弹出，设置 → 通用可重播）、触感反馈开关 + 原生震动、按压缩放动效（WAAPI）、玻璃胶囊手势 OSD（versionCode 32） |

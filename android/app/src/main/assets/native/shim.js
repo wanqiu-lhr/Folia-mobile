@@ -887,6 +887,11 @@
     lines.push('app: ' + (info.version || '?') + '  sdk: ' + (info.sdk || '?') + '  model: ' + (info.model || '?') +
       '  abi: ' + (info.abi || '?') + '  pageSize: ' + (info.pageSize || '?') + '  storageAccess: ' + info.storageAccess);
     lines.push('origin: ' + location.origin + '  size: ' + window.innerWidth + 'x' + window.innerHeight + '  dpr: ' + window.devicePixelRatio);
+    try {
+      if (window.FoliaAndroid && typeof window.FoliaAndroid.isIgnoringBatteryOptimizations === 'function') {
+        lines.push('batteryOptimization: ignoring=' + window.FoliaAndroid.isIgnoringBatteryOptimizations());
+      }
+    } catch (e) {}
     lines.push('ua: ' + navigator.userAgent);
     lines.push('');
 
